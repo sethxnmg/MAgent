@@ -79,9 +79,13 @@ class VersionedRecord:
     current_version: int = 0
 
     def add_version(self, data: Dict[str, Any], actor: str) -> int:
+        if not isinstance(self.key, str) or not self.key.strip():
+            raise ValueError("Version key is required.")
+        if not isinstance(actor, str) or not actor.strip():
+            raise ValueError("Version actor is required.")
+        if not isinstance(data, dict):
+            raise TypeError("Version data must be a dictionary.")
         version = self.current_version + 1
-        if not key.strip() or not actor.strip():
-            raise ValueError("Version key and actor are required.")
         entry = {
             "version": version,
             "data": copy.deepcopy(data),

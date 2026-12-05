@@ -66,7 +66,7 @@ class ConsequentialConclusion:
             "withdrawn_by": self.withdrawn_by,
             "withdrawn_at": self.withdrawn_at,
             "created_at": self.created_at,
-            "metadata": dict(self.metadata),
+            "metadata": copy.deepcopy(self.metadata),
         }
 
 
@@ -203,6 +203,10 @@ class AuthorityGate:
 
         This enforces "Do not make or release consequential decisions autonomously."
         """
+        if not isinstance(action, str) or not action.strip():
+            raise ValueError("Blocked action name is required.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("Blocked action reason is required.")
         entry = {
             "action": action,
             "reason": reason,
@@ -210,7 +214,7 @@ class AuthorityGate:
             "blocked_by": "authority_gate",
         }
         self._blocked_actions.append(entry)
-        return entry
+        return copy.deepcopy(entry)
 
     def list_blocked_actions(self) -> List[Dict[str, Any]]:
         return copy.deepcopy(self._blocked_actions)

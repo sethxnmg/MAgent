@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
 from typing import List, Optional
@@ -24,6 +25,9 @@ from .tasks import (
     STOPPED,
     TASK_STATUSES,
     TaskStore,
+    TaskStoreError,
+    UserAccount,
+    USER_ROLES,
     default_database_path,
 )
 from .workflow import (
@@ -153,18 +157,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_task = sub.add_parser("task", help="Submit and manage agent task requests.")
     task_sub = p_task.add_subparsers(dest="task_action", required=True)
 
-    def add_task_database(p: argparse.ArgumentParser) -> None:
+    def add_task_database(
+        p: argparse.ArgumentParser, include_username: bool = True
+    ) -> None:
         p.add_argument(
             "--db",
             default=str(default_database_path()),
             help="SQLite database path (default: MAGENT_DB_PATH or ~/.magent/tasks.sqlite3).",
         )
+        if include_username:
+            p.add_argument("--username", required=True, help="Local account username.")
 
     p_task_submit = task_sub.add_parser("submit", help="Submit a task for human approval.")
     add_task_database(p_task_submit)
     p_task_submit.add_argument("--title", required=True)
     p_task_submit.add_argument("--request", dest="request_text", required=True)
-    p_task_submit.add_argument("--requester", required=True)
     p_task_submit.add_argument("--objective", required=True)
     p_task_submit.add_argument("--scope", required=True)
 
@@ -186,14 +193,37 @@ def build_parser() -> argparse.ArgumentParser:
         p_transition = task_sub.add_parser(action, help=help_text)
         add_task_database(p_transition)
         p_transition.add_argument("task_id")
-        p_transition.add_argument("--operator", required=True)
         p_transition.add_argument("--reason", default="")
 
     p_task_feedback = task_sub.add_parser("feedback", help="Append feedback to a task.")
     add_task_database(p_task_feedback)
     p_task_feedback.add_argument("task_id")
-    p_task_feedback.add_argument("--author", required=True)
     p_task_feedback.add_argument("--message", required=True)
+
+    p_user = sub.add_parser("user", help="Bootstrap and administer local accounts.")
+    user_sub = p_user.add_subparsers(dest="user_action", required=True)
+    p_user_bootstrap = user_sub.add_parser(
+        "bootstrap-admin", help="Create the first administrator account once."
+    )
+    add_task_database(p_user_bootstrap, include_username=False)
+    p_user_bootstrap.add_argument("--username", required=True)
+    p_user_create = user_sub.add_parser(
+        "create", help="Create a requester or reviewer account as an administrator."
+    )
+    add_task_database(p_user_create)
+    p_user_create.add_argument("--new-username", required=True)
+    p_user_create.add_argument("--role", choices=sorted(USER_ROLES), required=True)
+    p_user_list = user_sub.add_parser("list", help="List local accounts as an administrator.")
+    add_task_database(p_user_list)
+
+    p_audit_verify = sub.add_parser(
+        "audit-verify", help="Verify the persistent SQLite audit hash chain."
+    )
+    p_audit_verify.add_argument(
+        "--db",
+        default=str(default_database_path()),
+        help="SQLite database path (default: MAGENT_DB_PATH or ~/.magent/tasks.sqlite3).",
+    )
 
     return parser
 
@@ -395,37 +425,53 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_task_submit(args: argparse.Namespace) -> int:
-    task = TaskStore(args.db).submit(
+    store = TaskStore(args.db)
+    user = _authenticate_cli(store, args.username)
+    task = store.submit(
         title=args.title,
         request_text=args.request_text,
-        requester=args.requester,
+        requester=user.username,
         objective=args.objective,
         scope=args.scope,
+        requester_user_id=user.id,
     )
     print(json.dumps(task.to_dict(), indent=2))
     return 0
 
 
 def cmd_task_list(args: argparse.Namespace) -> int:
-    tasks = TaskStore(args.db).list(status=args.status, limit=args.limit)
+    store = TaskStore(args.db)
+    user = _authenticate_cli(store, args.username)
+    tasks = store.list(
+        status=args.status,
+        limit=args.limit,
+        requester_user_id=None if user.role in {"admin", "reviewer"} else user.id,
+    )
     print(json.dumps([task.to_dict() for task in tasks], indent=2))
     return 0
 
 
 def cmd_task_show(args: argparse.Namespace) -> int:
-    task = TaskStore(args.db).get(args.task_id)
+    store = TaskStore(args.db)
+    user = _authenticate_cli(store, args.username)
+    task = store.get(args.task_id)
     if task is None:
+        raise KeyError(f"Unknown task id: {args.task_id}")
+    if user.role not in {"admin", "reviewer"} and task.requester_user_id != user.id:
         raise KeyError(f"Unknown task id: {args.task_id}")
     print(json.dumps(task.to_dict(), indent=2))
     return 0
 
 
 def _cmd_task_transition(args: argparse.Namespace, status: str) -> int:
-    task = TaskStore(args.db).transition(
+    store = TaskStore(args.db)
+    user = _authenticate_cli(store, args.username)
+    task = store.transition(
         task_id=args.task_id,
         status=status,
-        actor=args.operator,
+        actor=user.username,
         reason=args.reason,
+        actor_user_id=user.id,
     )
     print(json.dumps(task.to_dict(), indent=2))
     return 0
@@ -448,13 +494,70 @@ def cmd_task_complete(args: argparse.Namespace) -> int:
 
 
 def cmd_task_feedback(args: argparse.Namespace) -> int:
-    feedback = TaskStore(args.db).add_feedback(
+    store = TaskStore(args.db)
+    user = _authenticate_cli(store, args.username)
+    task = store.get(args.task_id)
+    if task is None or (
+        user.role not in {"admin", "reviewer"}
+        and task.requester_user_id != user.id
+    ):
+        raise KeyError(f"Unknown task id: {args.task_id}")
+    feedback = store.add_feedback(
         task_id=args.task_id,
-        author=args.author,
+        author=user.username,
         message=args.message,
+        author_user_id=user.id,
     )
     print(json.dumps(feedback.to_dict(), indent=2))
     return 0
+
+
+def _authenticate_cli(store: TaskStore, username: str) -> UserAccount:
+    password = getpass.getpass(f"Password for {username}: ")
+    user = store.authenticate_user(username, password)
+    if user is None:
+        raise TaskStoreError("Authentication failed.")
+    return user
+
+
+def cmd_user_bootstrap(args: argparse.Namespace) -> int:
+    store = TaskStore(args.db)
+    password = getpass.getpass("New administrator password: ")
+    confirmation = getpass.getpass("Confirm administrator password: ")
+    if password != confirmation:
+        raise TaskStoreError("Passwords do not match.")
+    user = store.bootstrap_admin(args.username, password)
+    print(json.dumps(user.to_dict(), indent=2))
+    return 0
+
+
+def cmd_user_create(args: argparse.Namespace) -> int:
+    store = TaskStore(args.db)
+    admin = _authenticate_cli(store, args.username)
+    password = getpass.getpass(f"New password for {args.new_username}: ")
+    confirmation = getpass.getpass("Confirm new password: ")
+    if password != confirmation:
+        raise TaskStoreError("Passwords do not match.")
+    user = store.create_user(
+        args.new_username, password, args.role, actor_user_id=admin.id
+    )
+    print(json.dumps(user.to_dict(), indent=2))
+    return 0
+
+
+def cmd_user_list(args: argparse.Namespace) -> int:
+    store = TaskStore(args.db)
+    admin = _authenticate_cli(store, args.username)
+    if admin.role != "admin":
+        raise TaskStoreError("An administrator is required.")
+    print(json.dumps([user.to_dict() for user in store.users()], indent=2))
+    return 0
+
+
+def cmd_audit_verify(args: argparse.Namespace) -> int:
+    result = TaskStore(args.db).verify_audit_chain()
+    print(json.dumps(result, indent=2))
+    return 0 if result["valid"] else 1
 
 
 TASK_COMMAND_HANDLERS = {
@@ -466,6 +569,12 @@ TASK_COMMAND_HANDLERS = {
     "reject": cmd_task_reject,
     "complete": cmd_task_complete,
     "feedback": cmd_task_feedback,
+}
+
+USER_COMMAND_HANDLERS = {
+    "bootstrap-admin": cmd_user_bootstrap,
+    "create": cmd_user_create,
+    "list": cmd_user_list,
 }
 
 
@@ -493,6 +602,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if args.command == "task":
             handler = TASK_COMMAND_HANDLERS[args.task_action]
+        elif args.command == "user":
+            handler = USER_COMMAND_HANDLERS[args.user_action]
+        elif args.command == "audit-verify":
+            handler = cmd_audit_verify
         else:
             handler = COMMAND_HANDLERS[args.command]
         return handler(args)

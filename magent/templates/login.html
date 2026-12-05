@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - MAgent</title>
+  <style>
+    body { font: 1rem/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 32rem; padding: 1.5rem; color: #17212b; }
+    label { display: block; font-weight: 600; margin-top: 1rem; }
+    input, button { box-sizing: border-box; font: inherit; max-width: 100%; padding: .6rem; width: 100%; }
+    button { cursor: pointer; margin-top: 1rem; }
+    .card { border: 1px solid #ccd4dc; border-radius: .4rem; padding: 1.25rem; }
+    .success { color: #176b35; }
+    .error { color: #a01818; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Sign in to MAgent</h1>
+    <p>Accounts are created by an administrator. For the first account, use the local CLI bootstrap command.</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <p class="{{ category }}" role="status">{{ message }}</p>
+      {% endfor %}
+    {% endwith %}
+    <form method="post" action="{{ url_for('login_form') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>

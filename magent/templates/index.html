@@ -23,6 +23,12 @@
   <header>
     <h1>MAgent task desk</h1>
     <p>Task requests remain pending until an authorized human operator approves them.</p>
+    <p>Signed in as {{ user.username }} ({{ user.role }}).
+      <form method="post" action="{{ url_for('logout') }}" style="display:inline">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Sign out</button>
+      </form>
+    </p>
   </header>
 
   {% with messages = get_flashed_messages(with_categories=true) %}
@@ -30,10 +36,6 @@
       <p class="{{ category }}" role="status">{{ message }}</p>
     {% endfor %}
   {% endwith %}
-
-  {% if not approval_enabled %}
-    <p class="notice">GO/STOP controls are disabled. Configure <code>MAGENT_APPROVAL_TOKEN</code> to enable operator decisions.</p>
-  {% endif %}
 
   <main>
     <section class="card" aria-labelledby="submit-heading">
@@ -44,8 +46,6 @@
         <input id="title" name="title" maxlength="200" required>
         <label for="request_text">Request details</label>
         <textarea id="request_text" name="request_text" maxlength="20000" required></textarea>
-        <label for="requester">Requester</label>
-        <input id="requester" name="requester" maxlength="200" required>
         <label for="objective">Objective</label>
         <textarea id="objective" name="objective" maxlength="2000" required></textarea>
         <label for="scope">Scope and boundaries</label>
