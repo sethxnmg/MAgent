@@ -9,8 +9,10 @@ assumptions, and recommendations distinct.
 
 The system does not impersonate commanders, make consequential decisions, or
 execute approved tasks. Human users retain authority over task and conclusion
-decisions. If evidence is insufficient, record the gap and preserve uncertainty
-instead of forcing a conclusion.
+decisions. Task requests are exposed through the authenticated web app only;
+the CLI retains account administration and persistent hypothesis workflows.
+If evidence is insufficient, record the gap and preserve uncertainty instead
+of forcing a conclusion.
 
 ## Install
 
@@ -74,14 +76,20 @@ magent workflow define --username educator H1 "Alternative one" `
 
 ### 2. Record research and source information
 
-Queries are recorded, not executed: MAgent does not crawl repositories or the
-internet. Each source record requires provenance, methodology, relevance, and
-limitations. If no source timestamp is supplied, the record time is stored.
+Queries are expanded into visible baseline, supporting, non-confirming,
+technical-accuracy, and limitations/alternative query suggestions, optionally
+tagged with repository identifiers. These are plans for human use, not
+executed searches: MAgent does not crawl repositories or the internet. Source
+records retain provenance, methodology, relevance, limitations, classification,
+technical-accuracy review status and notes, plus optional repository/location
+index fields. A status of `reviewed` or `limitations_found` requires review
+notes; the system does not independently verify source accuracy.
 
 ```powershell
 magent workflow research --username educator H1 `
   --query "supporting evidence" --query "non-confirming evidence" `
-  --source-json '{"provenance":"source register","methodology":"document review","relevance":"directly related","limitations":"coverage may be incomplete"}'
+  --repository "repo-one" --repository "repo-two" `
+  --source-json '{"provenance":"source register","methodology":"document review","relevance":"directly related","limitations":"coverage may be incomplete","classification":"repository_code","technical_accuracy_status":"not_reviewed","repository":"repo-one","location":"src/module.py"}'
 ```
 
 ### 3. Index evidence and request a reviewer attestation
@@ -157,29 +165,18 @@ magent workflow conclusion version --username educator C1 `
 `magent workflow list` and `magent workflow show <hypothesis-id>` display
 authorized records. All these commands prompt for a password.
 
-## Persistent task requests
+## Task requests (web-only)
 
-Task submissions begin in `pending_approval`. Task approval is separate from
-conclusion approval and only records a human decision; there is no task
-executor.
-
-```powershell
-magent task submit --username educator --title "Review sources" `
-  --request "Compare these sources" --objective "Prepare a source review" `
-  --scope "No external actions"
-magent task list --username educator
-magent task show --username educator <task-id>
-magent task feedback --username educator <task-id> --message "Include limitations"
-magent task approve --username reviewer <task-id> --reason "Reviewed request"
-magent task stop --username reviewer <task-id> --reason "Pause for clarification"
-magent task reject --username reviewer <task-id> --reason "Outside scope"
-magent task complete --username reviewer <task-id> --reason "Review finished"
-```
-
-Valid transitions are `pending_approval -> approved|stopped|rejected`,
+After signing in to the web app, use its task form to submit a title, request,
+objective, and scope. Requesters can view and append feedback to their own
+requests; reviewers and administrators can review and decide requests. Tasks
+begin in `pending_approval`; valid transitions are
+`pending_approval -> approved|stopped|rejected`,
 `approved -> stopped|completed`, and `stopped -> approved|rejected`. A stopped
-task requires fresh approval to proceed. Task state changes are written to
-`human_decisions` and the audit chain in the same transaction.
+task requires fresh approval to proceed. State changes and feedback are
+persisted with account attribution and audit events. The CLI intentionally
+does not provide task submission, listing, review, or feedback commands, and
+approval does not execute a task.
 
 ## Web app
 

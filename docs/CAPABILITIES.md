@@ -144,10 +144,12 @@ own records; reviewers/admins can access all. Browser and JSON writes require
 session-bound CSRF tokens. The server binds to loopback by default; Compose
 publishes only on host loopback. Public mode requires a trusted HTTPS proxy.
 
-## 7. Persistent Task Requests and Feedback
+## 7. Persistent Task Requests and Feedback (web-only)
 
 `TaskStore` persists request details, human decisions, feedback, and events in
-SQLite. `WorkflowStore` persists hypotheses, research, evidence, attestations,
+SQLite. Task submission, reads, review, and feedback are exposed through the
+authenticated web app only; no task CLI commands are provided.
+`WorkflowStore` persists hypotheses, research, evidence, attestations,
 findings, steps, conclusion versions, and separate conclusion decisions in
 the same database. `MAGENT_DB_PATH` selects the shared database; the default is
 `~/.magent/tasks.sqlite3`.
@@ -165,12 +167,15 @@ is connected.
 - **Decision standard:** Evaluate actions/claims using evidence, context, practical outcomes, ethical requirements, and stated scope; when evidence is insufficient, state the gap and preserve uncertainty rather than forcing a conclusion.
 - **Intended outcome:** Transparent framework for evaluating competing hypotheses and their effects on team dynamics; distinguish evidence from interpretation; support constructive correction; document analytical limits; preserve human authority.
 - **Dependencies:** Python standard library for the core and SQLite task store. Flask and Waitress are optional web dependencies (`pip install ".[web]"`); `setuptools>=61.0` is the package build requirement.
-- **Interface:** Original top-level analysis commands remain in-memory. Authenticated `magent workflow` and `magent task` commands persist in SQLite. Optional `magent-web` provides the authenticated task interface.
+- **Interface:** Original top-level analysis commands remain in-memory. Authenticated `magent workflow` persists hypothesis records in SQLite. `magent-web` is the only task-request interface; `magent user` remains available for local account administration.
 
 ## Implementation boundaries
 
-- Legacy top-level hypothesis-analysis commands remain in-memory. The new `magent workflow` API persists state across CLI invocations in the same schema as `magent task`.
-- `workflow research` records supplied queries and source metadata but does not execute external searches.
+- Legacy top-level hypothesis-analysis commands remain in-memory. The authenticated `magent workflow` CLI/API persists state in the same local SQLite schema used internally by web task operations.
+- `workflow research` expands each supplied query into baseline, supporting, non-confirming, technical-accuracy, and limitations/alternative suggestions. Optional repository identifiers tag query targets; the system does not search, crawl, or fetch repositories or internet sources.
+- Manually supplied source records persist classification, technical-accuracy status/notes, provenance, methodology, relevance, timestamp, limitations, and optional repository/location fields. These fields do not establish that a source is accurate.
+- No task CLI commands or browser-based hypothesis-workflow screens are exposed. Task approval records authorization only; there is no executor.
+- Account control remains local: retain the existing per-username failed-login throttle of 10 failed attempts within 15 minutes. No external identity provider, MFA, application TLS termination, or general request rate limiting is included.
 - `withdraw_conclusion()` and `list_blocked_actions()` are Python API methods, not CLI commands.
 - `evaluate_alternatives()` computes evidence stance counts and a heuristic selection-bias indicator. Its logical-consistency, evidence-alignment, and structural-integrity results remain `"unchecked"`; it does not perform those validations.
 - `compare_in_parallel()` leaves scores `"pending"` and ranking empty. It does not rank alternatives or choose a preferred conclusion.

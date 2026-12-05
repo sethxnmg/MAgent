@@ -27,6 +27,23 @@ class WorkflowStoreError(ValueError):
     """Raised when a persistent workflow operation violates its requirements."""
 
 
+SOURCE_CLASSIFICATIONS = {
+    "primary",
+    "secondary",
+    "technical",
+    "repository_code",
+    "repository_test",
+    "policy",
+    "other",
+    "unclassified",
+}
+TECHNICAL_ACCURACY_STATUSES = {
+    "not_reviewed",
+    "reviewed",
+    "limitations_found",
+}
+
+
 class WorkflowStore:
     """SQLite repository sharing TaskStore's migrations, users, and audit chain."""
 
@@ -351,8 +368,81 @@ class WorkflowStore:
         sources: Sequence[Dict[str, str]],
         actor_user_id: str,
     ) -> List[Dict[str, Any]]:
-        if not queries or any(not isinstance(q, str) or not q.strip() for q in queries):
+        return self._record_research_plan(
+            hypothesis_id,
+            self.expand_research_queries(queries),
+            queries,
+            sources,
+            actor_user_id,
+            [],
+        )
+
+    def expand_research_across_repositories(
+        self,
+        hypothesis_id: str,
+        queries: Sequence[str],
+        repositories: Sequence[str],
+        sources: Sequence[Dict[str, str]],
+        actor_user_id: str,
+    ) -> List[Dict[str, Any]]:
+        return self._record_research_plan(
+            hypothesis_id,
+            self.expand_research_queries(queries, repositories),
+            queries,
+            sources,
+            actor_user_id,
+            list(dict.fromkeys(repositories)),
+        )
+
+    @staticmethod
+    def expand_research_queries(
+        queries: Sequence[str], repositories: Sequence[str] = ()
+    ) -> List[Dict[str, Any]]:
+        if not queries or any(not isinstance(query, str) or not query.strip() for query in queries):
             raise WorkflowStoreError("At least one non-empty research query is required.")
+        if any(not isinstance(repo, str) or not repo.strip() for repo in repositories):
+            raise WorkflowStoreError("Repository identifiers must be non-empty strings.")
+
+        query_angles = (
+            ("baseline", ""),
+            ("supporting_evidence", "supporting evidence"),
+            ("non_confirming_evidence", "counterevidence contradictory evidence"),
+            ("technical_accuracy", "technical accuracy methodology source"),
+            (
+                "limitations_and_alternatives",
+                "limitations counterexamples alternative explanations",
+            ),
+        )
+        targets: Sequence[Optional[str]] = list(dict.fromkeys(repositories)) or [None]
+        plan = []
+        seen = set()
+        for seed in dict.fromkeys(query.strip() for query in queries):
+            for category, terms in query_angles:
+                expanded_query = f"{seed} {terms}".strip()
+                for repository in targets:
+                    key = (expanded_query, category, repository)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    plan.append(
+                        {
+                            "seed_query": seed,
+                            "query": expanded_query,
+                            "category": category,
+                            "repository": repository,
+                        }
+                    )
+        return plan
+
+    def _record_research_plan(
+        self,
+        hypothesis_id: str,
+        query_plan: Sequence[Dict[str, Any]],
+        seed_queries: Sequence[str],
+        sources: Sequence[Dict[str, str]],
+        actor_user_id: str,
+        repositories: Sequence[str],
+    ) -> List[Dict[str, Any]]:
         now = utc_now()
         inserted: List[Dict[str, Any]] = []
         with closing(self._connect()) as connection:
@@ -367,9 +457,9 @@ class WorkflowStore:
                 self._require_owner(hypothesis, actor)
                 self._require_step(connection, hypothesis_id, 1)
                 self._ensure_step_open(connection, hypothesis_id, 2)
-                for query in queries:
+                for query_details in query_plan:
                     item_id = str(uuid.uuid4())
-                    details = {"query": query.strip()}
+                    details = dict(query_details)
                     connection.execute(
                         """
                         INSERT INTO research_items (
@@ -382,18 +472,64 @@ class WorkflowStore:
                 for source in sources:
                     if not isinstance(source, dict):
                         raise WorkflowStoreError("Each source must be a metadata object.")
-                    details = {
+                    details: Dict[str, Any] = {
                         key: source.get(key, "")
                         for key in ("provenance", "methodology", "relevance", "limitations")
                     }
                     details["timestamp"] = source.get("timestamp", now)
+                    details["classification"] = source.get(
+                        "classification", "unclassified"
+                    )
+                    details["technical_accuracy_status"] = source.get(
+                        "technical_accuracy_status", "not_reviewed"
+                    )
+                    details["technical_accuracy_notes"] = source.get(
+                        "technical_accuracy_notes", ""
+                    )
+                    details["repository"] = source.get("repository", "")
+                    details["location"] = source.get("location", "")
                     if any(
-                        not isinstance(value, str) or not value.strip()
-                        for value in details.values()
+                        not isinstance(details[field], str) or not details[field].strip()
+                        for field in (
+                            "provenance",
+                            "methodology",
+                            "relevance",
+                            "limitations",
+                            "timestamp",
+                            "classification",
+                        )
                     ):
                         raise WorkflowStoreError(
-                            "Research source fields, including limitations and timestamp, "
-                            "must be non-empty strings."
+                            "Research source fields, including classification, limitations, "
+                            "and timestamp, must be non-empty strings."
+                        )
+                    if details["classification"] not in SOURCE_CLASSIFICATIONS:
+                        raise WorkflowStoreError("Invalid research source classification.")
+                    if (
+                        not isinstance(details["technical_accuracy_status"], str)
+                        or details["technical_accuracy_status"]
+                        not in TECHNICAL_ACCURACY_STATUSES
+                    ):
+                        raise WorkflowStoreError(
+                            "Invalid technical-accuracy review status."
+                        )
+                    if any(
+                        not isinstance(details[field], str)
+                        for field in (
+                            "technical_accuracy_notes",
+                            "repository",
+                            "location",
+                        )
+                    ):
+                        raise WorkflowStoreError(
+                            "Technical-accuracy notes and repository index fields must be strings."
+                        )
+                    if (
+                        details["technical_accuracy_status"] != "not_reviewed"
+                        and not details["technical_accuracy_notes"].strip()
+                    ):
+                        raise WorkflowStoreError(
+                            "A reviewed source requires technical-accuracy review notes."
                         )
                     item_id = str(uuid.uuid4())
                     connection.execute(
@@ -409,7 +545,12 @@ class WorkflowStore:
                     connection,
                     hypothesis_id,
                     2,
-                    {"query_count": len(queries), "source_count": len(sources)},
+                    {
+                        "seed_query_count": len(seed_queries),
+                        "query_count": len(query_plan),
+                        "repositories": list(repositories),
+                        "source_count": len(sources),
+                    },
                     actor_user_id,
                     now,
                 )
@@ -423,7 +564,12 @@ class WorkflowStore:
                     "research_expanded",
                     "hypothesis",
                     hypothesis_id,
-                    {"query_count": len(queries), "source_count": len(sources)},
+                    {
+                        "seed_query_count": len(seed_queries),
+                        "query_count": len(query_plan),
+                        "repositories": list(repositories),
+                        "source_count": len(sources),
+                    },
                     now,
                 )
         return inserted

@@ -1,15 +1,13 @@
 import contextlib
 import io
-import json
 import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
 
-from magent.cli import main
+from magent.cli import build_parser
 from magent.tasks import (
     APPROVED,
     COMPLETED,
@@ -129,46 +127,14 @@ class TaskStoreTests(unittest.TestCase):
                 actor_user_id=self.reviewer.id,
             )
 
-    def test_cli_submit_then_approve_uses_persistent_store(self) -> None:
-        output = io.StringIO()
-        common = ["--db", str(self.database_path)]
-        with patch("magent.cli.getpass.getpass", return_value="Requester-Long-Passphrase-2030"):
-            with contextlib.redirect_stdout(output):
-                result = main(
-                    [
-                        "task",
-                        "submit",
-                        *common,
-                        "--username",
-                        self.requester.username,
-                        "--title",
-                        "CLI request",
-                        "--request",
-                        "Review this request.",
-                        "--objective",
-                        "Test persistence.",
-                        "--scope",
-                        "No external action.",
-                    ]
-                )
-        self.assertEqual(result, 0)
-        task_id = json.loads(output.getvalue())["id"]
+    def test_task_requests_are_not_exposed_through_the_cli(self) -> None:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            with self.assertRaises(SystemExit) as result:
+                build_parser().parse_args(["task", "list"])
 
-        with patch("magent.cli.getpass.getpass", return_value="Reviewer-Long-Passphrase-2030"):
-            with contextlib.redirect_stdout(io.StringIO()):
-                result = main(
-                    [
-                        "task",
-                        "approve",
-                        task_id,
-                        *common,
-                        "--username",
-                        self.reviewer.username,
-                    ]
-                )
-
-        self.assertEqual(result, 0)
-        self.assertEqual(self.store.get(task_id).status, APPROVED)
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("invalid choice: 'task'", errors.getvalue())
 
     def test_password_authentication_and_hash_chain_detect_tampering(self) -> None:
         self.assertIsNone(self.store.authenticate_user("requester", "wrong"))

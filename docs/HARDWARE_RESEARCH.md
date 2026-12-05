@@ -72,22 +72,25 @@ Plus ~2 GB runtime overhead and KV cache (grows with context length).
 ## 6. Integration with MAgent
 
 A local model would serve as the reasoning backend behind the MAgent verification workflow:
-- CLI (`magent`) or web app (`magent-web`) submits analysis tasks
-- Local model generates candidate conclusions/hypotheses
-- `AuthorityGate` enforces human approval before release
-- `PrinciplesChecker` reviews output for constructive communication
-- `AuditTrail` records all model-influenced decisions
+- Task requests are submitted and reviewed through the web app; there is no task CLI.
+- A model integration could generate candidate analysis, but none is implemented.
+- Persistent hypothesis decisions use authenticated human review; the legacy `AuthorityGate` is in-memory only.
+- `PrinciplesChecker` records explicit caller-supplied compliance assessments; it does not automatically review model output.
+- Persistent SQLite workflow mutations append audit events; the legacy `AuditTrail` is process-local.
 
-No model is bundled with MAgent; the operator selects and runs a model independently, then integrates via the framework's API/CLI.
+No model is bundled with MAgent, and this repository does not connect to a
+local or hosted model. Model selection, downloading, training, and integration
+remain out of scope until separately approved.
 
 ---
 
 ## 7. Current Status and Research Gates
 
-The current implementation priority is the task CLI, web app, and single
-SQLite-backed container. The model/device tables above are preliminary sizing
-notes, not verified recommendations: no sources were indexed for a specific
-purchase decision, and no model has been selected or tested on target hardware.
+The current runtime is the authenticated web task app and local
+SQLite-backed hypothesis workflow. The model/device tables above are
+preliminary sizing notes, not verified recommendations: no sources were
+indexed for a specific purchase decision, and no model has been selected or
+tested on target hardware.
 
 ### Model download
 

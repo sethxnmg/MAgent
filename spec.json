@@ -4,6 +4,54 @@
   "organization": "Axiom Hive Technology",
   "version_date": "December 4, 2026",
   "purpose": "Evaluate how reasoning, actions, and responses affect team dynamics. Support ethical, constructive, and non-escalatory outcomes while maintaining evidence discipline, preserving human authority over decisions, and strictly adhering to stated project objectives.",
+  "system_scope": {
+    "included": [
+      "Legacy top-level analysis commands remain process-local and in-memory.",
+      "Authenticated hypothesis, research, evidence, and conclusion workflows persist in local SQLite and remain available through the CLI.",
+      "Task submissions, reads, feedback, and human decisions are exposed through the authenticated web app only.",
+      "Research planning expands supplied query seeds into visible angles and can tag plans and manually supplied source records with repository identifiers.",
+      "Local account authentication, role/object authorization, CSRF protection, audit-chain verification, and the existing per-username failed-login throttle remain in scope."
+    ],
+    "interfaces": {
+      "legacy_analysis": "Top-level analysis CLI and Python workflow API; state is process-local and is not persisted between invocations.",
+      "persistent_hypothesis_workflow": "Authenticated workflow CLI and Python API; data is stored in the shared local SQLite schema.",
+      "task_requests": "Authenticated web application only; no task submission, listing, review, or feedback CLI commands."
+    },
+    "persistence": {
+      "legacy_analysis": "In-memory only.",
+      "persistent_workflows_and_tasks": "Local SQLite; task requests are managed through the web app, while hypothesis workflows are managed through the authenticated CLI/API."
+    },
+    "research_limits": [
+      "Query expansion creates user-visible suggestions; it does not run searches.",
+      "Repository identifiers and source locations are supplied by users; the system does not crawl, discover, or fetch repositories or internet sources.",
+      "Source classification and technical-accuracy review status are human-supplied metadata, not automated judgments."
+    ],
+    "security_limits": [
+      "Keep the existing per-username failed-login throttle of 10 failed attempts within 15 minutes.",
+      "Do not add an external identity provider, multi-factor authentication, application TLS termination, or general request rate limiting.",
+      "Local filesystem and database ownership remain trusted deployment boundaries; application controls do not prevent a privileged database owner from rewriting data."
+    ],
+    "excluded": [
+      "Task submission, reading, review, or feedback through the CLI.",
+      "Browser-based hypothesis or evidence workflow.",
+      "Task executors, autonomous external actions, or unapproved task integrations.",
+      "Repository crawlers, internet search, external search APIs, or automated retrieval of source material.",
+      "Cloud databases and external-service integrations.",
+      "Persistence for the legacy in-memory analysis workflow.",
+      "Automated text scanning or behavioral enforcement of supportive, ethical, non-escalatory, role, or commander-impersonation requirements.",
+      "External identity providers, multi-factor authentication, TLS termination inside MAgent, and general request rate limiting."
+    ]
+  },
+  "acceptance_criteria": [
+    "Task submission, reading, review, and feedback are available through the authenticated web app only; no task CLI commands are exposed.",
+    "Local account administration and the authenticated persistent hypothesis workflow remain available through the CLI.",
+    "Legacy top-level analysis remains process-local; persistent task and hypothesis data remain in local SQLite with separate approval states.",
+    "Research planning records baseline, supporting, non-confirming, technical-accuracy, and limitations/alternative query angles, with optional repository targets, without executing searches or retrieving sources.",
+    "Manually supplied source records retain classification, technical-accuracy status and notes, provenance, methodology, relevance, timestamp, limitations, and optional repository/location fields.",
+    "Human/orchestrator action reviews separate intent from observable outcomes and consider ethical effects, perspectives, evidence, uncertainty, and constructive recommendations.",
+    "Supportive, non-authoritative, non-escalatory, and anti-impersonation requirements are not automatically enforced by text or behavior classification.",
+    "Excluded task executors, external integrations, cloud persistence, browser hypothesis workflows, identity-provider/MFA features, application TLS termination, and general rate limiting are not added."
+  ],
   "principles": {
     "supportive_response_boundaries": [
       "Avoid dismissive or unsupportive responses, including indirect responses framed as commentary.",
@@ -51,6 +99,21 @@
       "Consider multiple plausible pathways and relevant sources.",
       "Seek non-confirming evidence as well as supporting evidence to reduce confirmation bias.",
       "Keep research and planning within the defined scope; do not reinterpret objectives or add unapproved scope."
+    ],
+    "query_expansion_categories": [
+      "baseline",
+      "supporting_evidence",
+      "non_confirming_evidence",
+      "technical_accuracy",
+      "limitations_and_alternatives"
+    ],
+    "action_review_requirements": [
+      "Separate the claim or action being reviewed from source material, interpretation, assumption, and recommendation.",
+      "Record stated intent separately from observable practical outcomes; do not treat intent alone as evidence of beneficial or ethical effects.",
+      "Consider relevant ethical effects, affected perspectives, supporting and non-confirming evidence, uncertainty, and practical future outcomes.",
+      "Give respectful, educational feedback and constructive corrective actions without retaliation, imposed narratives, or unsupported factual claims.",
+      "Treat emotions as valid experiences without treating them alone as proof of a factual conclusion.",
+      "Compliance is assessed by a human reviewer or orchestration layer; the package does not automatically classify text or behavior."
     ],
     "source_index_fields": [
       "provenance",

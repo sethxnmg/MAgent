@@ -185,7 +185,7 @@ class WorkflowStoreTests(unittest.TestCase):
         )
         self.assertIsNotNone(persisted)
         self.assertEqual(len(persisted["evidence"]), 2)
-        self.assertEqual(len(persisted["research"]), 3)
+        self.assertEqual(len(persisted["research"]), 11)
         self.assertEqual(persisted_conclusion["status"], "approved")
         self.assertEqual(decided["decisions"][0]["content_hash"], version["content_hash"])
 
@@ -229,6 +229,78 @@ class WorkflowStoreTests(unittest.TestCase):
             self.workflow.get_hypothesis(hypothesis_id, self.other_requester.id)
         with self.assertRaisesRegex(WorkflowStoreError, "active user"):
             self.workflow.get_hypothesis(hypothesis_id, "not-a-user")
+
+    def test_research_queries_and_sources_are_indexed_by_repository(self) -> None:
+        hypothesis_id = self.define_hypothesis()
+        inserted = self.workflow.expand_research_across_repositories(
+            hypothesis_id,
+            ["stated outcome"],
+            ["repo-one", "repo-two"],
+            [
+                {
+                    "provenance": "repository readme",
+                    "methodology": "manual source review",
+                    "relevance": "describes the stated outcome",
+                    "limitations": "may not cover all implementations",
+                    "classification": "repository_code",
+                    "technical_accuracy_status": "reviewed",
+                    "technical_accuracy_notes": "Checked against the related test.",
+                    "repository": "repo-one",
+                    "location": "README.md",
+                }
+            ],
+            self.requester.id,
+        )
+
+        self.assertEqual(len(inserted), 11)
+        persisted = self.workflow.get_hypothesis(hypothesis_id, self.requester.id)
+        assert persisted is not None
+        queries = [
+            item["details"]
+            for item in persisted["research"]
+            if item["type"] == "query"
+        ]
+        self.assertEqual(
+            {query["category"] for query in queries},
+            {
+                "baseline",
+                "supporting_evidence",
+                "non_confirming_evidence",
+                "technical_accuracy",
+                "limitations_and_alternatives",
+            },
+        )
+        self.assertEqual(
+            {query["repository"] for query in queries}, {"repo-one", "repo-two"}
+        )
+        source = next(
+            item["details"]
+            for item in persisted["research"]
+            if item["type"] == "source"
+        )
+        self.assertEqual(source["classification"], "repository_code")
+        self.assertEqual(source["technical_accuracy_status"], "reviewed")
+        self.assertEqual(source["repository"], "repo-one")
+        self.assertEqual(source["location"], "README.md")
+
+    def test_research_rejects_review_status_without_review_notes(self) -> None:
+        hypothesis_id = self.define_hypothesis()
+        with self.assertRaisesRegex(WorkflowStoreError, "requires technical-accuracy review notes"):
+            self.workflow.expand_research(
+                hypothesis_id,
+                ["query"],
+                [
+                    {
+                        "provenance": "source",
+                        "methodology": "manual review",
+                        "relevance": "relevant",
+                        "limitations": "partial",
+                        "classification": "technical",
+                        "technical_accuracy_status": "reviewed",
+                    }
+                ],
+                self.requester.id,
+            )
 
     def test_decision_rejects_stale_version_after_revision(self) -> None:
         hypothesis_id = self.define_hypothesis()

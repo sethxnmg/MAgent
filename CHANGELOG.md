@@ -95,3 +95,11 @@ Aligned code with the latest `spec.json`:
 - Installed `magent --help` returned the complete legacy and persistent command groups.
 - `pytest` is not installed; unittest is the configured test runner used here.
 - No local model was downloaded or trained; this remains deferred pending an approved use case, device constraints, and dataset.
+
+### Scope and research workflow update (2026-12-05)
+
+- Removed task submission, listing, review, and feedback commands from the CLI. Task operations remain available through the authenticated web app; local account administration and the persistent hypothesis workflow CLI remain available.
+- Added persisted query-angle plans for baseline, supporting evidence, non-confirming evidence, technical accuracy, and limitations/alternatives. Optional repository identifiers tag planned searches; no search or source retrieval is executed.
+- Extended manually supplied research source metadata with classification, technical-accuracy review status/notes, and optional repository/location fields. Human-supplied review status is not an automated accuracy finding.
+- Clarified the action/claim review checklist: separate intent from observable outcomes and consider source evidence, ethical effects, perspectives, assumptions, uncertainty, and constructive recommendations. Behavioral guidance remains human/orchestrator assessed, not automatically enforced.
+- Updated `spec.json`, the requirements, capabilities, safety, system log, technical guide, README, and hardware research notes to state the web-only task interface, local persistence boundaries, and excluded integrations/security features.

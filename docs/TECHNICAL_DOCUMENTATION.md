@@ -8,7 +8,7 @@ standard library; the optional web interface uses Flask and Waitress. The
 system combines a 7-step verification workflow, human-controlled consequential
 decisions, evidence/assumption separation, constructive-principles review, a
 registered information-term sequence, a persistent authenticated hypothesis
-workflow, and a task-request lifecycle within one shared SQLite schema.
+workflow, and a web-only task-request lifecycle within one shared SQLite schema.
 
 The governing specification is `spec.json`. Runtime code implements the
 mechanisms described there; it does not infer approvals, detect principle
@@ -26,7 +26,7 @@ Legacy CLI / Python API
    -> HypothesisVerificationWorkflow
       -> AuthorityGate, EvidenceMap, AuditTrail, PrinciplesChecker
 
-Authenticated CLI (user/task/workflow) and web task desk
+Authenticated CLI (user/workflow) and web task desk
    -> TaskStore / WorkflowStore
       -> shared schema + local accounts + audit hash chain (SQLite)
       -> task records / workflow evidence / conclusion versions / decisions
@@ -48,6 +48,9 @@ Core relationships:
 - `TaskStore` persists task submissions, decisions, feedback, and events;
   `WorkflowStore` persists hypotheses, research, evidence, attestations,
   findings, steps, conclusion versions, and conclusion decisions.
+- Task submission, reading, feedback, and review are exposed through the
+  authenticated web app only. The CLI provides user administration and the
+  persistent hypothesis workflow, but no task commands.
 - Both stores use `schema.py`, the same accounts, and the same persistent audit
   chain. Task decisions and conclusion decisions remain separate types.
 - The legacy `AuditTrail` remains in-memory; persistent mutations use
@@ -644,8 +647,6 @@ Command groups:
 - `status` prints hypothesis status and evidence summary.
 - `user bootstrap-admin|create|list` manages local SQLite accounts; passwords
   are prompted through `getpass`.
-- `task submit|list|show|approve|stop|reject|complete|feedback` operates on the
-  persistent task store.
 - `workflow define|list|show|research|evidence|attest|finding|step|conclusion`
   authenticates a user and operates on the persistent workflow store.
 - `audit-verify` checks the persistent audit hash chain.
@@ -653,15 +654,15 @@ Command groups:
 `main()`
 
 - Parses arguments.
-- Selects legacy analysis, user, task, or persistent-workflow handlers.
+- Selects legacy analysis, user, or persistent-workflow handlers.
 - Converts `KeyError` and `ValueError` into stderr errors with a nonzero exit.
 
 CLI state limitation:
 
 - `_framework()` creates new state for every legacy analysis CLI process.
 - Legacy analysis invocations do not share hypotheses, evidence, conclusions,
-  or in-memory audit entries. `workflow` and `task` command groups persist
-  through the shared SQLite database.
+  or in-memory audit entries. `workflow` persists through SQLite. Task
+  requests are available only through the web app.
 - `expand_and_classify_research()`, `withdraw_conclusion()`, and
   `list_blocked_actions()` are not CLI subcommands. Persistent research records
   can be added with `workflow research`.
@@ -683,8 +684,15 @@ transactional and enforce object access for requesters and broader access for
 reviewers/admins.
 
 - `define_hypothesis()` persists an independently scoped hypothesis and step 1.
-- `expand_research()` records queries and source metadata as workflow step 2;
-  it does not perform external search.
+- `expand_research()` records five visible query angles (baseline, supporting,
+  non-confirming, technical-accuracy, and limitations/alternatives) for each
+  supplied query. `expand_research_across_repositories()` also tags each query
+  with each supplied repository identifier. These plans are persisted as
+  workflow step 2; no repository or internet search is executed.
+- Research source records persist a classification, technical-accuracy review
+  status and notes, provenance, methodology, relevance, timestamp, limitations,
+  and optional repository/location fields. Review statuses are human-supplied;
+  MAgent does not judge technical accuracy.
 - `index_evidence()` requires source metadata, hashes canonical evidence
   content, and supports additional evidence until evaluation begins.
 - `attest_evidence()` is reviewer/admin-only; it rechecks the digest, writes an
@@ -702,7 +710,8 @@ reviewers/admins.
   account/object access for reads.
 
 Task approvals and conclusion approvals remain separate state machines and
-decision records. The package does not execute approved tasks.
+decision records. Task requests are managed in the web interface; the package
+does not execute approved tasks.
 
 ## 5. Test files
 
@@ -735,7 +744,8 @@ Scope limitation:
 
 ### 5.2 `test_tasks.py`
 
-Exercises the SQLite store and task CLI using temporary files. It checks initial
+Exercises the SQLite store and verifies task commands are absent from the CLI
+using temporary files. It checks initial
 pending state, persistence across store instances, valid and invalid state
 transitions, stopped-task reapproval, attributed feedback/events, validation,
 missing IDs, and a submit-then-approve CLI sequence.
@@ -912,33 +922,34 @@ F remains unassigned.
 ## 8.4 Persistent task-submission and feedback flow
 
 ```text
-CLI: magent task submit         HTML: POST /tasks         JSON: POST /api/tasks
-               \                    |                         /
-                +-------------------+-------------------------+
-                                    |
-                                    v
-                         TaskStore.submit()
-                                    |
-                    SQLite task_requests + submitted event
-                                    |
-             pending_approval --human approve--> approved
-                    |                                |
-                    +--stop/reject                   +--stop/complete
-                    |
-                  stopped --fresh human approval--> approved
-                                    |
-                    feedback and decisions append events
+HTML: POST /tasks                    JSON: POST /api/tasks
+             \                              /
+              +----------------------------+
+                            |
+                            v
+                   TaskStore.submit()
+                            |
+          SQLite task_requests + submitted event
+                            |
+    pending_approval --human approve--> approved
+           |                                |
+           +--stop/reject                   +--stop/complete
+           |
+         stopped --fresh human approval--> approved
+                            |
+               feedback and decisions append events
 ```
 
-The task CLI and web app share the same configured database. Approval changes
-recorded task state only; no task executor is connected.
+Task requests are web-only and use the configured SQLite database. Approval
+changes recorded task state only; no task executor is connected.
 
 ## 8.5 Persistent hypothesis workflow
 
 ```text
 authenticated account
   -> define hypothesis / step 1
-  -> record queries and sources / step 2
+  -> expand query angles and attach optional repository targets / step 2
+  -> manually index classified source metadata / step 2
   -> index hash-bound evidence / step 3
   -> reviewer attestation
   -> evaluate with explicit criteria / step 4

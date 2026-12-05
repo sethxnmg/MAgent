@@ -23,11 +23,6 @@ from .governance import AuditEntry, AuditTrail
 from .models import Hypothesis
 from .principles import PrinciplesChecker, ReviewSeverity
 from .tasks import (
-    APPROVED,
-    COMPLETED,
-    REJECTED,
-    STOPPED,
-    TASK_STATUSES,
     TaskStore,
     TaskStoreError,
     UserAccount,
@@ -158,13 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_status)
     p_status.add_argument("hypothesis_id")
 
-    # Persistent human-controlled task requests and feedback.
-    p_task = sub.add_parser("task", help="Submit and manage agent task requests.")
-    task_sub = p_task.add_subparsers(dest="task_action", required=True)
-
-    def add_task_database(
-        p: argparse.ArgumentParser, include_username: bool = True
-    ) -> None:
+    def add_database(p: argparse.ArgumentParser, include_username: bool = True) -> None:
         p.add_argument(
             "--db",
             default=str(default_database_path()),
@@ -173,53 +162,21 @@ def build_parser() -> argparse.ArgumentParser:
         if include_username:
             p.add_argument("--username", required=True, help="Local account username.")
 
-    p_task_submit = task_sub.add_parser("submit", help="Submit a task for human approval.")
-    add_task_database(p_task_submit)
-    p_task_submit.add_argument("--title", required=True)
-    p_task_submit.add_argument("--request", dest="request_text", required=True)
-    p_task_submit.add_argument("--objective", required=True)
-    p_task_submit.add_argument("--scope", required=True)
-
-    p_task_list = task_sub.add_parser("list", help="List persisted task requests.")
-    add_task_database(p_task_list)
-    p_task_list.add_argument("--status", choices=sorted(TASK_STATUSES))
-    p_task_list.add_argument("--limit", type=int, default=100)
-
-    p_task_show = task_sub.add_parser("show", help="Show task details, feedback, and history.")
-    add_task_database(p_task_show)
-    p_task_show.add_argument("task_id")
-
-    for action, help_text in (
-        ("approve", "Give explicit human GO approval to a pending or stopped task."),
-        ("stop", "Stop an approved task or pause a pending task."),
-        ("reject", "Reject a pending or stopped task."),
-        ("complete", "Mark an approved task complete."),
-    ):
-        p_transition = task_sub.add_parser(action, help=help_text)
-        add_task_database(p_transition)
-        p_transition.add_argument("task_id")
-        p_transition.add_argument("--reason", default="")
-
-    p_task_feedback = task_sub.add_parser("feedback", help="Append feedback to a task.")
-    add_task_database(p_task_feedback)
-    p_task_feedback.add_argument("task_id")
-    p_task_feedback.add_argument("--message", required=True)
-
     p_user = sub.add_parser("user", help="Bootstrap and administer local accounts.")
     user_sub = p_user.add_subparsers(dest="user_action", required=True)
     p_user_bootstrap = user_sub.add_parser(
         "bootstrap-admin", help="Create the first administrator account once."
     )
-    add_task_database(p_user_bootstrap, include_username=False)
+    add_database(p_user_bootstrap, include_username=False)
     p_user_bootstrap.add_argument("--username", required=True)
     p_user_create = user_sub.add_parser(
         "create", help="Create a requester or reviewer account as an administrator."
     )
-    add_task_database(p_user_create)
+    add_database(p_user_create)
     p_user_create.add_argument("--new-username", required=True)
     p_user_create.add_argument("--role", choices=sorted(USER_ROLES), required=True)
     p_user_list = user_sub.add_parser("list", help="List local accounts as an administrator.")
-    add_task_database(p_user_list)
+    add_database(p_user_list)
 
     p_audit_verify = sub.add_parser(
         "audit-verify", help="Verify the persistent SQLite audit hash chain."
@@ -239,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--db",
             default=str(default_database_path()),
-            help="SQLite database shared with task requests.",
+            help="SQLite database shared with web task requests.",
         )
         p.add_argument("--username", required=True, help="Local account username.")
 
@@ -270,7 +227,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--source-json",
         action="append",
         default=[],
-        help="Source metadata JSON (provenance, methodology, relevance, limitations, timestamp).",
+        help=(
+            "Manually supplied source metadata JSON (provenance, methodology, relevance, "
+            "limitations, classification, technical_accuracy_status, repository, location)."
+        ),
+    )
+    p_wf_research.add_argument(
+        "--repository",
+        action="append",
+        default=[],
+        help="Repository identifier to include in the query plan; repeat as needed. Does not search it.",
     )
 
     p_wf_evidence = workflow_sub.add_parser(
@@ -548,94 +514,6 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_task_submit(args: argparse.Namespace) -> int:
-    store = TaskStore(args.db)
-    user = _authenticate_cli(store, args.username)
-    task = store.submit(
-        title=args.title,
-        request_text=args.request_text,
-        requester=user.username,
-        objective=args.objective,
-        scope=args.scope,
-        requester_user_id=user.id,
-    )
-    print(json.dumps(task.to_dict(), indent=2))
-    return 0
-
-
-def cmd_task_list(args: argparse.Namespace) -> int:
-    store = TaskStore(args.db)
-    user = _authenticate_cli(store, args.username)
-    tasks = store.list(
-        status=args.status,
-        limit=args.limit,
-        requester_user_id=None if user.role in {"admin", "reviewer"} else user.id,
-    )
-    print(json.dumps([task.to_dict() for task in tasks], indent=2))
-    return 0
-
-
-def cmd_task_show(args: argparse.Namespace) -> int:
-    store = TaskStore(args.db)
-    user = _authenticate_cli(store, args.username)
-    task = store.get(args.task_id)
-    if task is None:
-        raise KeyError(f"Unknown task id: {args.task_id}")
-    if user.role not in {"admin", "reviewer"} and task.requester_user_id != user.id:
-        raise KeyError(f"Unknown task id: {args.task_id}")
-    print(json.dumps(task.to_dict(), indent=2))
-    return 0
-
-
-def _cmd_task_transition(args: argparse.Namespace, status: str) -> int:
-    store = TaskStore(args.db)
-    user = _authenticate_cli(store, args.username)
-    task = store.transition(
-        task_id=args.task_id,
-        status=status,
-        actor=user.username,
-        reason=args.reason,
-        actor_user_id=user.id,
-    )
-    print(json.dumps(task.to_dict(), indent=2))
-    return 0
-
-
-def cmd_task_approve(args: argparse.Namespace) -> int:
-    return _cmd_task_transition(args, APPROVED)
-
-
-def cmd_task_stop(args: argparse.Namespace) -> int:
-    return _cmd_task_transition(args, STOPPED)
-
-
-def cmd_task_reject(args: argparse.Namespace) -> int:
-    return _cmd_task_transition(args, REJECTED)
-
-
-def cmd_task_complete(args: argparse.Namespace) -> int:
-    return _cmd_task_transition(args, COMPLETED)
-
-
-def cmd_task_feedback(args: argparse.Namespace) -> int:
-    store = TaskStore(args.db)
-    user = _authenticate_cli(store, args.username)
-    task = store.get(args.task_id)
-    if task is None or (
-        user.role not in {"admin", "reviewer"}
-        and task.requester_user_id != user.id
-    ):
-        raise KeyError(f"Unknown task id: {args.task_id}")
-    feedback = store.add_feedback(
-        task_id=args.task_id,
-        author=user.username,
-        message=args.message,
-        author_user_id=user.id,
-    )
-    print(json.dumps(feedback.to_dict(), indent=2))
-    return 0
-
-
 def _authenticate_cli(store: TaskStore, username: str) -> UserAccount:
     password = getpass.getpass(f"Password for {username}: ")
     user = store.authenticate_user(username, password)
@@ -724,8 +602,8 @@ def cmd_workflow_research(args: argparse.Namespace) -> int:
     sources = [json.loads(source) for source in args.source_json]
     print(
         json.dumps(
-            store.expand_research(
-                args.hypothesis_id, args.query, sources, user.id
+            store.expand_research_across_repositories(
+                args.hypothesis_id, args.query, args.repository, sources, user.id
             ),
             indent=2,
         )
@@ -835,17 +713,6 @@ def cmd_workflow_conclusion_show(args: argparse.Namespace) -> int:
     return 0
 
 
-TASK_COMMAND_HANDLERS = {
-    "submit": cmd_task_submit,
-    "list": cmd_task_list,
-    "show": cmd_task_show,
-    "approve": cmd_task_approve,
-    "stop": cmd_task_stop,
-    "reject": cmd_task_reject,
-    "complete": cmd_task_complete,
-    "feedback": cmd_task_feedback,
-}
-
 USER_COMMAND_HANDLERS = {
     "bootstrap-admin": cmd_user_bootstrap,
     "create": cmd_user_create,
@@ -893,9 +760,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        if args.command == "task":
-            handler = TASK_COMMAND_HANDLERS[args.task_action]
-        elif args.command == "user":
+        if args.command == "user":
             handler = USER_COMMAND_HANDLERS[args.user_action]
         elif args.command == "workflow":
             if args.workflow_action == "conclusion":

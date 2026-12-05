@@ -19,7 +19,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ### S4. Confirmation-bias support
 - **Mechanism:** `index_evidence()` accepts `supporting` and `non_confirming` stances. `evaluate_alternatives()` flags `selection_bias_risk` as `"high"` when no non-confirming evidence exists. `compare_in_parallel()` builds summaries against shared criteria without forcing a conclusion.
-- **Effect and limit:** These fields and a simple count heuristic can prompt consideration of counter-evidence; the package does not conduct research, generate counterarguments, evaluate competing hypotheses substantively, or establish that bias has been eliminated.
+- **Effect and limit:** These fields and a simple count heuristic can prompt consideration of counter-evidence. `workflow research` expands user-supplied seeds into query angles and repository-tagged plans, but does not execute searches, retrieve sources, generate evidence, or establish that bias has been eliminated.
 
 ### S5. Persistent audit and non-destructive versions
 - **Mechanism:** Persistent workflow mutations, task decisions, and attestations append audit events transactionally. Events form a sequence-numbered SHA-256 chain; `magent audit-verify` checks continuity and content. Conclusion revisions create new version rows; decisions retain version, hash, actor, reason, and time.
@@ -39,10 +39,11 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ### S9. Non-escalation and ethical outcome assessment
 - **Requirement:** Reject retaliation and harmful or disruptive behavior. Explain concerns through practical outcomes and ethical effects, not stated intentions alone, and focus on learning, practical boundaries, and future outcomes.
-- **Effect and limit:** These are behavioral requirements, not executable safety controls in the current package. Human review remains necessary.
+- **Review practice:** A human/orchestrator checklist separates the reviewed claim or action, source material, interpretations/assumptions, stated intent, observable outcomes, ethical effects, affected perspectives, supporting/non-confirming evidence, uncertainty, and constructive recommendations.
+- **Effect and limit:** These are behavioral requirements, not executable safety controls in the current package. Human review remains necessary; no automatic text or behavior judgment is made.
 
 ### S10. Persistent task approval and identity boundary
-- **Mechanism:** Task requests begin at `pending_approval`. SQLite transactions record transitions in both `human_decisions` and the audit chain. CLI and web use local accounts; task reads/writes are role- and object-scoped. Web forms and JSON mutations use per-user sessions and CSRF protection. Failed logins are temporarily throttled per username. Public mode requires a trusted proxy address and HTTPS forwarding header.
+- **Mechanism:** Task requests begin at `pending_approval`. SQLite transactions record transitions in both `human_decisions` and the audit chain. Task reads/writes are web-only and role-/object-scoped. Web forms and JSON mutations use per-user sessions and CSRF protection. Login attempts are throttled per username after 10 failed attempts within 15 minutes; this is not general request rate limiting. Public mode requires a trusted proxy address and HTTPS forwarding header.
 - **Effect and limit:** Approval changes stored workflow state only. There is no executor. Database owners can modify or delete the SQLite file; chain verification is tamper-evident only when checkpoints are kept separately.
 - **Deployment boundary:** The web server binds to loopback by default and Compose publishes only on host loopback. Public deployment additionally needs a properly configured TLS proxy and secret management.
 
@@ -55,12 +56,12 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - Data structures such as `Hypothesis`, `EvidenceItem`, `Finding`, `SourceIndex`, `ConsequentialConclusion`, `AuditEntry`, and `VersionedRecord` organize records. Only some types provide `to_dict()`; this is not a uniform serialization contract.
 
 ### D3. Persistent and legacy interfaces
-- `magent workflow` and `magent task` share a versioned SQLite database, authenticated accounts, and audit events. The web app currently exposes task pages/API, not the hypothesis workflow.
+- The authenticated `magent workflow` CLI and web task desk share a versioned SQLite database, local accounts, and audit events. Task submission, reads, review, and feedback have no CLI commands. The web app does not expose the hypothesis workflow.
 - Original top-level hypothesis-analysis commands and `HypothesisVerificationWorkflow` remain process-local compatibility interfaces. Their state does not persist across separate invocations.
 
 ### D4. Test coverage
 - `test_principles.py` covers all four registered principle groups, consistency with `spec.json`, explicit compliance assessment, and unknown-principle handling.
-- `test_tasks.py` covers SQLite persistence, state transitions, feedback/event recording, validation, and CLI use.
+- `test_tasks.py` covers SQLite persistence, state transitions, feedback/event recording, validation, and the absence of task CLI commands.
 - `test_task_web.py` covers session login, requester object access, reviewer
   decisions, feedback attribution, public HTTPS-proxy checks, and browser-form
   CSRF protection.
@@ -79,8 +80,11 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - An executor for approved task requests or any external action integration.
 - External identity-provider integration, multi-factor authentication, or protection against privileged database access.
 - The app does not terminate TLS or provide general request rate limiting.
-  Failed login attempts are temporarily throttled per username after repeated
-  failures; this is not a substitute for deployment-level monitoring, MFA, or
-  external identity management.
-- Cloud database or external service integration.
+- Failed login attempts are throttled per username after 10 failures within 15
+  minutes. This is not a substitute for deployment-level monitoring, MFA, or
+  external identity management; MFA and external identity providers are out of
+  scope.
+- Repository/web search, automated source retrieval, cloud database, or
+  external-service integration.
+- CLI task requests and browser-based hypothesis workflows.
 - Role-swapping or commander-mode functionality (explicitly prohibited by `agent_role_and_authority`).

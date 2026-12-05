@@ -18,6 +18,7 @@ The repository-level chronology is maintained in [`CHANGELOG.md`](../CHANGELOG.m
 8. **2026-12-05 — Authentication and workflow hardening:** introduced local role-based accounts; versioned, atomic SQLite migrations; persistent hypothesis research/evidence/findings/conclusions; evidence attestations and exact-version/hash decisions; and a shared, verifiable audit chain. Added migration, access-control, persistence, audit-integrity, authority-copy, and version-history tests.
 9. **2026-12-05 — Documentation and verification reconciliation:** updated the technical guide, requirements, safety and capability descriptions to distinguish persistent workflow commands from legacy in-memory analysis. Full unittest discovery passed 32 tests; core and web package build/install checks succeeded.
 10. **2026-12-05 — Documentation inventory and accuracy pass:** mapped tracked project files and their dependencies; added the tracked planning artifact to the inventory; corrected stale audit, evidence, account-attribution, and web-route descriptions; and clarified that this log is based on available repository records rather than a complete operational log. This documentation-only pass did not rerun tests; the verification results above are from the preceding implementation validation.
+11. **2026-12-05 — Scope and research workflow update:** removed task submission/review/feedback commands from the CLI while retaining account administration and the persistent hypothesis workflow; kept task operations web-only; added visible query-angle expansion and repository-tagged plans plus manually supplied source classifications and technical-accuracy review metadata; documented human-only action/claim review and explicit integration, persistence, interface, and enforcement exclusions. Validation results for this entry are recorded in the current change summary after implementation checks.
 
 This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred. Exact dates are those recorded in the available project records; they do not prove a complete operational timeline.
 
@@ -106,9 +107,9 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent terms` | Show the registered information terms | Read-only output of A–F terminology registry |
 | `magent audit [target]` | Show audit trail | Read-only export of `AuditTrail` entries |
 | `magent status <hyp>` | Show hypothesis status and evidence summary | Read-only view of `Hypothesis` + `EvidenceMap.summary()` |
-| `magent task submit|list|show|approve|stop|reject|complete|feedback` | Persist and manage task requests | SQLite state shared with the web app; explicit operator decisions; no task executor |
+| Web task desk and JSON task API | Persist and manage task requests | SQLite state; explicit human decisions; no task CLI commands or executor |
 | `magent user bootstrap-admin|create|list` | Bootstrap and manage local accounts | Password hashes and roles persist in shared SQLite |
-| `magent workflow define|list|show|research|evidence|attest|finding|step|conclusion` | Persist hypothesis research and decision flow | Authenticated operations; evidence and conclusion hashes; human reviewer decision |
+| `magent workflow define|list|show|research|evidence|attest|finding|step|conclusion` | Persist hypothesis research and decision flow | Authenticated operations; expanded query plans and manual source metadata; evidence and conclusion hashes; human reviewer decision |
 
 ### Web interface user-space commands (`magent-web`, requires Flask)
 
@@ -132,7 +133,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `POST /api/tasks/<id>/complete` and `POST /tasks/<id>/complete` | Mark approved request complete | Sets status to `completed` | Authenticated reviewer/admin; JSON body or form + CSRF |
 | `GET /healthz` | Container health check | Read-only | None |
 
-**State limitation:** Legacy top-level hypothesis-analysis commands remain process-local. The authenticated workflow and task command groups share SQLite persistence. The web task desk exposes task operations, not the hypothesis workflow. No approval connects to an executor.
+**State limitation:** Legacy top-level hypothesis-analysis commands remain process-local. The authenticated hypothesis workflow and web task desk share SQLite persistence. Task operations are web-only; the web app does not expose the hypothesis workflow. No approval connects to an executor.
 
 ### User-space requirements
 
@@ -141,12 +142,14 @@ This chronology reflects changes recorded in the repository changelog and curren
 - Treat evaluation output as a checklist/heuristic, not as proof of logical consistency or technical correctness.
 - A human reviewer/admin is responsible for explicit approval; account identity and role are checked for persistent CLI and web operations.
 - Task requesters provide title, request text, objective, and scope. The requester identity and feedback author are derived from the authenticated account.
+- Research users supply seed queries and optional repository identifiers. The CLI records five query angles but does not execute searches; source classification and technical-accuracy review status/notes are user supplied.
+- Action/claim review should separate intent from observed outcomes and consider ethical effects, perspectives, evidence, uncertainty, and constructive recommendations. This review remains human/orchestrator assessed.
 - CLI commands prompt for passwords; web browser forms use session-bound CSRF tokens. Public mode requires a trusted HTTPS proxy.
 - JSON API callers must obtain a CSRF token from `GET /api/csrf` and submit it
   in the `X-CSRF-Token` header for state-changing requests.
 - A stopped task needs explicit reapproval to proceed. Approval records status only; it does not execute the task.
 - Review text against the published principle requirements and supply the compliance mapping explicitly; `magent review` without a mapping reports unassessed principles and exits nonzero.
-- Use the legacy Python API with shared objects only for process-local analysis. Use authenticated `magent workflow` commands for cross-run persistence.
+- Use the legacy Python API with shared objects only for process-local analysis. Use authenticated `magent workflow` commands for cross-run hypothesis persistence. Manage task requests in the web app; no task CLI commands exist.
 
 ### Programmatic API (user space)
 
@@ -201,4 +204,4 @@ The Python API can share state while caller-owned objects remain in the same pro
 - **Included:** All module/class/function definitions, CLI commands, control-flow steps, audit fields, versioning model, and human-operator responsibilities as implemented in the repository.
 - **Runtime boundary:** This file is not an execution log. The hypothesis-analysis `AuditTrail` remains in-memory and is lost at process exit. Task requests, decisions, feedback, and events persist in the configured SQLite database; this history is not cryptographically immutable.
 - **Verification boundary:** The current full `unittest discover -v` run passed 32 tests on 2026-12-05, including principles, migrations, authenticated workflow/task persistence, web access control, audit integrity, and authority/version regressions. Core and web variants each built and installed with pip. Passing tests do not prove every requirement or tamper resistance.
-- **Excluded by design:** No autonomous task executor, cloud database, or external service integration is connected to the workflow.
+- **Excluded by design:** Task CLI and browser hypothesis workflows, repository/internet search or source retrieval, automated behavioral enforcement, autonomous task executor, cloud database, external service integration, external identity provider, MFA, application TLS termination, and general request rate limiting. The existing per-username failed-login throttle remains 10 attempts within 15 minutes.

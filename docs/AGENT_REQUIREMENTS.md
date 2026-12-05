@@ -145,6 +145,14 @@ The agent must implement all seven steps, in order, per hypothesis:
 
 Evaluate actions and claims using available evidence, context, practical outcomes, ethical requirements, and stated scope. When evidence is insufficient, state the gap and preserve uncertainty rather than forcing a conclusion.
 
+For a human/orchestrator review of a claim or prior action, record separately:
+the claim/action, supporting source material, interpretations or assumptions,
+stated intent, observable practical outcomes, ethical effects, affected
+perspectives, supporting and non-confirming evidence, uncertainty, and
+constructive recommendations. Assess practical and ethical effects from
+evidence rather than treating stated intent or emotion as proof. This checklist
+guides review; it is not an automated text or behavior classifier.
+
 ## 10. Intended outcome
 
 Provide a transparent framework for evaluating competing hypotheses and their potential effects on team dynamics. Distinguish evidence from interpretation, support constructive correction, document analytical limits, and preserve human authority.
@@ -161,23 +169,24 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 
 ### 11.2 User space
 - Users/operators provide a scoped objective, hypothesis alternatives, evidence and its provenance, findings, uncertainty, and any explicit principle compliance determination.
+- For action/claim reviews, users/operators distinguish stated intent from observable outcomes and provide the evidence, ethical effects, perspectives, assumptions, and uncertainties considered.
 - Users/operators inspect evidence summaries, pending checks, and gaps before relying on output.
 - Only an authenticated reviewer or administrator can decide task requests or conclusions. Local accounts use PBKDF2 password hashes and web sessions; role and object checks are applied. The web app requires HTTPS through a configured trusted proxy when public mode is enabled.
 - Task users provide a title, request, objective, and scope; the authenticated
   account supplies requester identity. They may append feedback and inspect
   persisted event history subject to role/object access.
 - Legacy top-level hypothesis-analysis commands are stateless between
-  invocations. Authenticated task and hypothesis workflow CLI commands persist
-  their records in shared SQLite; the web app currently persists task records
-  only.
+  invocations. Authenticated hypothesis workflow CLI commands persist their
+  records in shared SQLite. Task submissions, reads, review, and feedback are
+  available through the web app only.
 
 ## 12. Interface requirements
 
 **Current CLI (`magent` console script):**
 - Legacy analysis commands: `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`. These retain process-local behavior.
 - Persistent analysis commands: `workflow define|list|show|research|evidence|attest|finding|step|conclusion`. They share SQLite accounts, migrations, and the audit chain with task records.
-- Persistent task commands: `task submit|list|show|approve|stop|reject|complete|feedback`. They share the SQLite task database with the web app.
-- The legacy analysis commands do not persist hypothesis state between invocations. Task records, decisions, feedback, and events do persist.
+- Account administration commands: `user bootstrap-admin|create|list`; passwords are prompted interactively.
+- There are no task submission, listing, review, or feedback CLI commands. Task records, decisions, feedback, and events are managed through the authenticated web app and persist in the shared SQLite database.
 
 **Persistent task request requirements:**
 - A submission records a non-empty title, request text, authenticated requester
@@ -211,6 +220,29 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - F remains unassigned because no sixth term was supplied.
 - The registry must preserve the exact sequence and must not invent or reorder terms.
 
+## 12.2 Scope, research limits, and control boundaries
+
+- The legacy top-level analysis workflow remains in memory. Do not add persistence to it.
+- The authenticated hypothesis workflow remains CLI/API-only; do not add a browser hypothesis or evidence workflow.
+- Task submission, reads, review, and feedback remain web-only; do not restore task CLI commands.
+- Research planning expands user-supplied seeds into baseline, supporting, non-confirming, technical-accuracy, and limitations/alternative query angles. Optional repository identifiers are labels for human search; no search, repository crawling, or internet retrieval is performed.
+- Source classification, technical-accuracy status, and review notes are user-supplied metadata. The system must not claim to verify source accuracy automatically.
+- Task approval records human authorization only. No executor, autonomous external action, cloud database, or external service integration is in scope.
+- Preserve the current local-account controls and per-username failed-login throttle of 10 failed attempts within 15 minutes. Do not add an external identity provider, MFA, application TLS termination, or general request rate limiting.
+- Local filesystem/database ownership remains a privileged trust boundary; do not claim that the hash chain prevents an authorized database owner from rewriting data.
+
+## 12.3 Acceptance criteria
+
+1. A manual claim/action review can distinguish source material, findings, interpretations, assumptions, and recommendations; it records intent separately from observable outcomes and considers ethical effects, perspectives, uncertainty, and future outcomes.
+2. Agent response guidance is respectful, educational, non-escalatory, evidence-aware, and non-authoritative. These are requirements for a human/orchestrator assessment, not automatically enforced judgments.
+3. Persistent research planning stores the five query-expansion categories and optional repository targets without executing searches or retrieving external data.
+4. Source records support explicit classification, technical-accuracy review status/notes, provenance, methodology, relevance, timestamp, limitations, and optional repository/location fields.
+5. Evidence records distinguish supporting and non-confirming positions and keep source material separate from interpretations, assumptions, and recommendations.
+6. The task CLI is unavailable; task functionality remains accessible through the authenticated web app. User administration and persistent hypothesis workflow CLI commands remain available.
+7. Legacy analysis stays process-local; persistent task and hypothesis data remain in local SQLite with distinct approval states.
+8. No excluded executor, external integration, cloud persistence, automated behavioral enforcement, browser hypothesis workflow, or additional identity/security feature is introduced.
+9. Existing task security, audit, migration, access-control, and workflow tests pass, and focused tests cover the CLI boundary and repository-tagged research plan.
+
 ## 13. Non-functional requirements
 
 - **Language:** Python 3.9+, standard library at runtime; setuptools is required for package builds.
@@ -224,7 +256,11 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - Automated text scanning, keyword lists, or regex-based violation detection (the spec defines none).
 - Invented A–F mappings, A–F terms, or a sixth operation not present in the supplied specification.
 - Autonomous execution of approved tasks or external side effects.
-- Cloud database and external service integration. Local SQLite persistence is included for tasks and the authenticated hypothesis workflow.
+- Task submission, reads, review, or feedback through the CLI; task operations remain web-only.
+- Browser-based hypothesis/evidence workflow; the authenticated hypothesis workflow remains CLI/API-only.
+- Repository crawlers, internet search, external search APIs, or automated source retrieval. Query expansion is a local planning function only.
+- Cloud database and external service integration. Local SQLite persistence is included for tasks and the authenticated hypothesis workflow, but not legacy analysis.
+- External identity providers, multi-factor authentication, application TLS termination, and general request rate limiting.
 - Any behavior that assumes commander-level authority, impersonates a commander, permits role swapping, or releases consequential decisions autonomously.
 
 ## 15. Acceptance criteria
@@ -236,6 +272,6 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 5. `PrinciplesChecker` exposes verbatim requirement statements for all four principle groups and does not auto-detect violations.
 6. `AuditTrail` is append-only; `VersionedRecord` preserves prior versions.
 7. All evidence stances (`supporting`, `non_confirming`) are supported.
-8. Authenticated `workflow` and `task` CLI commands persist state across invocations in the shared SQLite schema; the legacy top-level analysis commands remain process-local.
+8. Authenticated `workflow` CLI commands persist hypothesis state across invocations; task requests persist through the web app only; legacy top-level analysis commands remain process-local.
 9. A–E terminology mappings preserve the supplied sequence and F remains unassigned.
 10. `magent terms` returns the registered A–F mapping without making unsupported claims.
