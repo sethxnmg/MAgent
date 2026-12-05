@@ -51,6 +51,17 @@ Aligned code with the latest `spec.json`:
 - Python sources compile successfully.
 - `magent init` and `magent terms` execute successfully.
 
+### Agent requirements expansion (2026-12-05)
+- Expanded `spec.json` with emotional/evidentiary separation, non-escalatory
+  reasoning, multiple-perspective support, ethical outcome assessment, and
+  beginner/educator documentation requirements.
+- Synchronized `magent/principles.py` with the four specification principle
+  groups and added tests that compare the registry directly with `spec.json`.
+- Updated agent requirements, capability, safety, technical, system-log, and
+  README documentation to distinguish behavior requirements from automated
+  enforcement.
+- Ran the focused principles suite after the update: all 10 tests passed.
+
 ### Documentation accuracy pass (2026-12-05)
 - Expanded the technical documentation to inventory repository source, test,
   documentation, and generated metadata files; clarified architecture, data

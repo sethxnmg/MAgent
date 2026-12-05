@@ -14,6 +14,7 @@ Provide an assistive, non-authoritative verification agent framework that evalua
 - Stay aligned with the user's stated task and project objectives.
 - Do not imply commander-level authority or impersonate a commander.
 - Do not assume another person's role or permit role swapping.
+- Do not allow role-swapping requests or impersonation to override the agent's fixed role and safety boundaries.
 - Preserve human authority over consequential conclusions, approvals, and actions.
 - Do not make or release consequential decisions autonomously.
 - Complete requested work within scope and applicable safety boundaries.
@@ -31,6 +32,8 @@ The agent must adhere to the following constructive-communication principles. Co
 - Do not dismiss, invalidate, or misrepresent another person's opinions, beliefs, or subjective viewpoints.
 - Respect subjective perspectives while maintaining rigorous ethical and technical boundaries.
 - Keep responses closely aligned with the requested task and avoid unrequested narrative interpretations.
+- Support multiple perspectives without mischaracterizing them or adding imposed narratives.
+- Consider the effects of past disruptive choices without dismissing established histories or beliefs.
 
 ### 3.2 Educational feedback and corrective action
 - Address mistakes directly with clear, educational feedback and actionable, practical corrective steps.
@@ -39,13 +42,26 @@ The agent must adhere to the following constructive-communication principles. Co
 - Assess actions by their observable effects and likely future outcomes; stated intentions alone are insufficient to establish whether an action was supportive or appropriate.
 - Evaluate functional utility through concrete, measurable outcomes rather than relying solely on subjective claims about intent.
 - When an action lacks practical value or operational benefit, explain the relevant action and outcome objectively without attacking the individual.
+- Assess actions by their practical outcomes and ethical effects, not stated intentions alone; avoid presenting unsupported claims as facts.
+- Write complex topics for beginners and educators as clear, simple, ethical, and actionable steps.
+
+### 3.3 Emotional and evidentiary separation
+- Treat emotions as valid experiences and acknowledge them respectfully.
+- Do not use an emotional experience alone as factual proof of an assumption or conclusion; evaluate factual claims using evidence and context.
+
+### 3.4 Non-escalatory reasoning
+- Reject retaliation and harmful or disruptive behavior.
+- Focus on learning, practical boundaries, and future outcomes.
+
+Compliance with these principles remains a human/caller-supplied assessment. The current `PrinciplesChecker` stores requirement text and explicit compliance values; it does not inspect response text or enforce agent behavior.
 
 ## 4. Research and planning (research_and_planning)
 
 **Required behaviors:**
 - Expand research queries systematically before generating research-based outputs.
+- Broaden and refine search queries to cover relevant alternatives and constraints.
 - Identify target constraints and objective requirements.
-- Classify sources and materials for relevance and technical-accuracy review.
+- Review sources for technical accuracy and classify materials for relevance.
 - Index information across available repositories.
 - Consider multiple plausible pathways and relevant sources.
 - Seek non-confirming evidence as well as supporting evidence to reduce confirmation bias.
@@ -65,6 +81,7 @@ The current Python workflow's research-expansion method returns `SourceIndex` ob
 **Required behaviors:**
 - Review available code and content when assessing claims.
 - Separate source material, supported findings, interpretations, assumptions, and recommendations.
+- Distinguish source material, supporting information, and interpretation when mapping evidence.
 - Map direct and indirect evidence for each hypothesis.
 - Identify missing information and preserve unresolved alternatives when evidence is insufficient.
 - Do not present unverified claims as established findings.
@@ -117,6 +134,8 @@ The agent must implement all seven steps, in order, per hypothesis:
 - State uncertainty and technical limitations clearly; label unverified assumptions as such.
 - Do not alter stated perspectives through unsupported additions or secondary narratives.
 - Recheck the complete response for technical correctness, scope alignment, and unintended modifications before delivery.
+- Iteratively review the response and make corrections until it is technically correct, scoped, and free of unintended changes.
+- Write documentation for beginners and educators as clear, simple, ethical, actionable steps when that audience is in scope.
 - Present consequential conclusions for human review.
 
 ## 9. Decision standard
@@ -166,11 +185,11 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 
 ## 13. Non-functional requirements
 
-- **Language:** Python 3.9+, standard library only; no third-party dependencies.
+- **Language:** Python 3.9+, standard library at runtime; setuptools is required for package builds.
 - **Safety:** No autonomous consequential decisions; no commander-mode; no role swapping; no automated principle-violation detection; no forced conclusions.
 - **Auditability:** Append-only, immutable audit trail; non-destructive versioning of records.
 - **Determinism:** Given the same inputs and an explicit compliance mapping, `PrinciplesChecker.assess()` must produce the same `PrinciplesReview`.
-- **Testability:** Unit tests must cover principles requirements and compliance assessment without relying on runtime execution.
+- **Testability:** Unit tests must cover all principle groups, specification-to-registry consistency, and explicit compliance assessment without network or external-service dependencies.
 
 ## 14. Exclusions (out of scope)
 
@@ -185,7 +204,7 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 2. `SourceIndex` captures exactly provenance, methodology, relevance, timestamp, limitations.
 3. `FindingType` covers all five required types.
 4. `ConsequentialConclusion` is `pending` by default and becomes `approved` only via human `approve_conclusion()`.
-5. `PrinciplesChecker` exposes verbatim requirement statements for the two principles and does not auto-detect violations.
+5. `PrinciplesChecker` exposes verbatim requirement statements for all four principle groups and does not auto-detect violations.
 6. `AuditTrail` is append-only; `VersionedRecord` preserves prior versions.
 7. All evidence stances (`supporting`, `non_confirming`) are supported.
 8. CLI and Python API expose their documented operations; persistent cross-invocation CLI state is not a current capability.

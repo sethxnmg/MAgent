@@ -20,7 +20,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ## 2. Conflict Reduction and Constructive Communication (`principles`)
 
-**Capability:** The package provides principle text and a structured mechanism for recording explicit compliance assessments. It does not itself assess output text for violations.
+**Capability:** The package provides four principle groups and a structured mechanism for recording explicit compliance assessments. They define expected agent behavior; the package does not itself assess output text for violations or enforce response-generation behavior.
 
 **Features:**
 - `PrinciplesChecker.principle_requirements(principle)` — returns the verbatim requirement statements for each principle.
@@ -29,9 +29,11 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - `PrinciplesChecker.review(text, compliance=None, notes=None)` — records a review; if no compliance mapping is supplied, every principle is flagged as "not assessed" requiring human review, with the text recorded as evidence. No keyword/regex/model-based violation detection is performed.
 - `PrinciplesReview.passed`, `findings`, `compliance`, `summary()` — review result with severity (`info`/`warning`/`error`), per-finding suggestions, and requirement indices.
 
-**Principles implemented (verbatim from spec):**
-1. `supportive_response_boundaries` — 4 requirements (avoid dismissal/commentary; do not invalidate opinions/beliefs/viewpoints; respect subjective perspectives within boundaries; stay task-aligned, no unrequested narrative).
-2. `educational_feedback_and_corrective_action` — 6 requirements (direct educational feedback + corrective steps; acknowledge perspectives; recommend constructive corrective actions; assess by effects/outcomes not intent; evaluate functional utility through concrete outcomes; explain valueless actions objectively without attacking the individual).
+**Principle groups (verbatim from spec):**
+1. `supportive_response_boundaries` — respectful treatment of viewpoints, support for multiple perspectives, and no imposed narratives or dismissal of established histories.
+2. `educational_feedback_and_corrective_action` — clear corrective guidance, acknowledgment of perspectives, practical and ethical outcome assessment, evidence discipline, and beginner/educator-friendly documentation.
+3. `emotional_and_evidentiary_separation` — emotions are valid experiences, not factual proof of assumptions or conclusions.
+4. `non_escalatory_reasoning` — reject retaliation and harmful/disruptive behavior; focus on learning, practical boundaries, and future outcomes.
 
 ## 3. Mitigation of Cognitive and Selection Bias (`research_and_planning`, `hypothesis_verification_workflow`)
 
@@ -39,7 +41,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 **Features (7-step workflow, `HypothesisVerificationWorkflow`):**
 1. `define_alternative(...)` — record each hypothesis separately with boundaries, objective, scope, tags.
-2. `expand_and_classify_research(...)` — queries and sources classified for technical accuracy.
+2. `expand_and_classify_research(...)` — accepts queries and source descriptions and returns `SourceIndex` values. It does not execute searches, crawl repositories, or independently check source accuracy.
 3. `index_evidence(...)` — records supporting AND `non_confirming` evidence per hypothesis (counteracts confirmation bias).
 4. `evaluate_alternatives(...)` — counts supporting/non-confirming items and flags selection-bias risk as high when none are non-confirming. Logical consistency, evidence alignment, and structural integrity remain `"unchecked"`; counterarguments are not generated.
 5. `compare_in_parallel(...)` — summarizes hypotheses against shared criteria but leaves all scores pending and ranking empty; no conclusion is forced.
@@ -59,7 +61,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - `EvidenceItem` — id, hypothesis, source, content, evidence_type (`direct`/`indirect`), stance (`supporting`/`non_confirming`), verified flag.
 - `Finding` — id, hypothesis, `finding_type` (source_material / supported_finding / interpretation / assumption / recommendation), evidence_refs, verified flag, uncertainty field.
 - `EvidenceMap` — `add_evidence`, `add_finding`, `findings_by_type(...)`, `unverified_findings(...)`, `record_evidence_gap(...)`, `evidence_gaps(...)`, `summary(...)`.
-- Output requirements: outputs stay focused on the requested operation; uncertainty and limitations stated clearly; unverified assumptions labeled; consequential conclusions presented for human review.
+- Output requirements: keep outputs focused, state uncertainty and limitations, label unverified assumptions, preserve the distinction between experience and factual evidence, and present consequential conclusions for human review.
 
 ## 5. Auditability and Traceability (`information_governance_and_technical_management`)
 
@@ -95,6 +97,9 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
   validations.
 - `compare_in_parallel()` leaves scores `"pending"` and ranking empty. It does
   not rank alternatives or choose a preferred conclusion.
+- Principle requirements such as non-escalation, ethical outcome review, role
+  boundaries, and audience-appropriate documentation are behavioral requirements
+  for an AI agent; the Python package does not enforce them automatically.
 - Authority state changes and evidence-map mutations are not automatically
   recorded in `AuditTrail` unless the workflow method explicitly appends an
   entry. The CLI's fresh state also means its `audit` output is empty in a new

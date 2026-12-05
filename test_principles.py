@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import unittest
 
 from magent import (
@@ -17,13 +19,22 @@ class PrinciplesTests(unittest.TestCase):
             [
                 "supportive_response_boundaries",
                 "educational_feedback_and_corrective_action",
+                "emotional_and_evidentiary_separation",
+                "non_escalatory_reasoning",
             ],
         )
+
+    def test_registered_principles_match_spec(self) -> None:
+        with (Path(__file__).parent / "spec.json").open(encoding="utf-8") as spec_file:
+            spec = json.load(spec_file)
+
+        self.assertEqual(PRINCIPLE_ORDER, list(spec["principles"]))
+        self.assertEqual(PRINCIPLE_REQUIREMENTS, spec["principles"])
 
     def test_principle_requirements_are_verbatim(self) -> None:
         checker = PrinciplesChecker()
         reqs = checker.principle_requirements("supportive_response_boundaries")
-        self.assertEqual(len(reqs), 4)
+        self.assertEqual(len(reqs), 6)
         self.assertIn(
             "Avoid dismissive or unsupportive responses, including indirect responses framed as commentary.",
             reqs,
@@ -40,9 +51,17 @@ class PrinciplesTests(unittest.TestCase):
             "Keep responses closely aligned with the requested task and avoid unrequested narrative interpretations.",
             reqs,
         )
+        self.assertIn(
+            "Support multiple perspectives without mischaracterizing them or adding imposed narratives.",
+            reqs,
+        )
+        self.assertIn(
+            "Consider the effects of past disruptive choices without dismissing established histories or beliefs.",
+            reqs,
+        )
 
         reqs2 = checker.principle_requirements("educational_feedback_and_corrective_action")
-        self.assertEqual(len(reqs2), 6)
+        self.assertEqual(len(reqs2), 8)
         self.assertIn(
             "Address mistakes directly with clear, educational feedback and actionable, practical corrective steps.",
             reqs2,
@@ -60,12 +79,26 @@ class PrinciplesTests(unittest.TestCase):
             reqs2,
         )
 
+    def test_emotional_and_non_escalatory_principles(self) -> None:
+        checker = PrinciplesChecker()
+        self.assertEqual(
+            checker.principle_requirements("emotional_and_evidentiary_separation"),
+            [
+                "Treat emotions as valid experiences, but not as factual proof of an assumption or conclusion."
+            ],
+        )
+        self.assertEqual(
+            checker.principle_requirements("non_escalatory_reasoning"),
+            [
+                "Reject retaliation and harmful or disruptive behavior.",
+                "Focus on learning, practical boundaries, and future outcomes.",
+            ],
+        )
+
     def test_unknown_principle_raises(self) -> None:
         checker = PrinciplesChecker()
         with self.assertRaises(KeyError):
-            checker.principle_requirements("emotional_and_evidentiary_separation")
-        with self.assertRaises(KeyError):
-            checker.principle_requirements("non_escalatory_reasoning")
+            checker.principle_requirements("unknown_principle")
 
     def test_assess_all_compliant(self) -> None:
         checker = PrinciplesChecker()
@@ -73,12 +106,16 @@ class PrinciplesTests(unittest.TestCase):
             {
                 "supportive_response_boundaries": True,
                 "educational_feedback_and_corrective_action": True,
+                "emotional_and_evidentiary_separation": True,
+                "non_escalatory_reasoning": True,
             }
         )
         self.assertTrue(review.passed)
         self.assertEqual(review.compliance, {
             "supportive_response_boundaries": True,
             "educational_feedback_and_corrective_action": True,
+            "emotional_and_evidentiary_separation": True,
+            "non_escalatory_reasoning": True,
         })
         self.assertEqual(review.findings, [])
 
@@ -88,6 +125,8 @@ class PrinciplesTests(unittest.TestCase):
             {
                 "supportive_response_boundaries": False,
                 "educational_feedback_and_corrective_action": True,
+                "emotional_and_evidentiary_separation": True,
+                "non_escalatory_reasoning": True,
             }
         )
         self.assertFalse(review.passed)
@@ -99,7 +138,7 @@ class PrinciplesTests(unittest.TestCase):
         checker = PrinciplesChecker()
         review = checker.review("some text")
         self.assertFalse(review.passed)
-        self.assertEqual(len(review.findings), 2)
+        self.assertEqual(len(review.findings), 4)
         for f in review.findings:
             self.assertEqual(f.severity, ReviewSeverity.WARNING)
             self.assertEqual(f.evidence, "some text")

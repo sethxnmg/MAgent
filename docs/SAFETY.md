@@ -33,6 +33,14 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - **Mechanism:** `spec.json` requires rechecking output for correctness, scope alignment, and unintended modifications. Consequential conclusions are represented as pending for human review.
 - **Effect and limit:** This is a process requirement, not an automated package-level output validator. `PrinciplesChecker` does not inspect text to detect violations, and no response-generation pipeline is implemented here.
 
+### S8. Respectful handling of emotion and perspective
+- **Requirement:** Treat emotions as valid experiences without treating them alone as factual proof. Support multiple perspectives without mischaracterization or imposed narratives, and do not dismiss established histories or beliefs when considering past disruptive choices.
+- **Effect and limit:** These requirements guide the agent's communication and evidence discipline. The package stores the requirements for explicit review but does not detect invalidation, verify histories, or enforce perspective-taking.
+
+### S9. Non-escalation and ethical outcome assessment
+- **Requirement:** Reject retaliation and harmful or disruptive behavior. Explain concerns through practical outcomes and ethical effects, not stated intentions alone, and focus on learning, practical boundaries, and future outcomes.
+- **Effect and limit:** These are behavioral requirements, not executable safety controls in the current package. Human review remains necessary.
+
 ## Supporting designs
 
 ### D1. Standard-library-only implementation
@@ -46,7 +54,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - Each CLI invocation creates new in-memory objects. The CLI has no persistence, so stateful operations cannot be chained across invocations as currently implemented.
 
 ### D4. Test coverage
-- `test_principles.py` provides unittest coverage for principles requirements, compliance assessment, and unknown-principle handling.
+- `test_principles.py` covers all four registered principle groups, consistency with `spec.json`, explicit compliance assessment, and unknown-principle handling. These tests do not automatically enforce the requirements in generated responses.
 
 ### D5. Documentation and change traceability
 - `CHANGELOG.md` records repository-level changes; the documentation files describe requirements, capabilities, safety boundaries, technical structure, and system-log boundaries. Runtime records are separate and currently in-memory.

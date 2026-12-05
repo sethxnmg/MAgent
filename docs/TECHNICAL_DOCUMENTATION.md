@@ -73,7 +73,7 @@ This is the authoritative design specification for the repository.
 Major sections:
 
 - `role`, `purpose`, `organization`, and `version_date` establish system identity.
-- `principles` defines two constructive-communication principle groups.
+- `principles` defines four constructive-communication and evidence-discipline principle groups.
 - `agent_role_and_authority` requires an assistive, non-authoritative system and
   preserves human approval authority.
 - `research_and_planning` defines systematic research, source classification,
@@ -92,7 +92,7 @@ Major sections:
 
 Interactions:
 
-- Python constants in `magent/principles.py` reproduce the two principle groups
+- Python constants in `magent/principles.py` reproduce the four principle groups
   and information registry.
 - Documentation files explain the requirements without adding new execution rules.
 - CLI `--spec` parameters accept a specification path but are currently
@@ -390,7 +390,7 @@ Interactions:
 
 ### 4.6 `magent/principles.py`
 
-Implements mechanism 2 and the information-term registry.
+Implements structured reviews for four principle groups and the information-term registry.
 
 Timestamp helper:
 
@@ -413,8 +413,15 @@ Provides `info`, `warning`, and `error` string constants.
 
 `PRINCIPLE_REQUIREMENTS`
 
-Stores the two supplied principle groups and their requirement statements.
-The statements are maintained directly as specification-backed text.
+Stores the specification-backed requirement statements for:
+
+- `supportive_response_boundaries`
+- `educational_feedback_and_corrective_action`
+- `emotional_and_evidentiary_separation`
+- `non_escalatory_reasoning`
+
+`PRINCIPLE_ORDER` fixes their evaluation order. Tests compare this registry to
+the `principles` object in `spec.json` to prevent silent drift.
 
 `PRINCIPLE_ORDER`
 
@@ -422,6 +429,8 @@ Controls deterministic review iteration:
 
 1. `supportive_response_boundaries`
 2. `educational_feedback_and_corrective_action`
+3. `emotional_and_evidentiary_separation`
+4. `non_escalatory_reasoning`
 
 Dataclasses:
 
@@ -628,12 +637,13 @@ This unittest module validates principle and terminology behavior.
 
 Test blocks:
 
-- Principle order exactly matches the two supplied groups.
-- Verbatim requirement statements exist in the checker.
+- Principle order exactly matches the four supplied groups.
+- The four principle groups and requirement text match `spec.json`.
+- Key requirement statements are present in the checker.
 - Unknown principles raise `KeyError`.
 - Explicitly compliant reviews pass.
 - One explicit non-compliant principle fails.
-- Unspecified text compliance produces two unassessed findings.
+- Unspecified text compliance produces four unassessed findings.
 - A–E operation order is exactly preserved.
 - Reordered or altered sequences are rejected.
 - A–F registry keys exist.
@@ -645,6 +655,8 @@ Scope limitation:
 - It does not exercise the authority, evidence, workflow, governance, or CLI
   modules.
 - It does not test in a persistent or multi-process environment.
+- Principle checks validate the explicit-review mechanism and source alignment,
+  not whether generated assistant responses actually comply.
 
 ## 6. Documentation files
 
@@ -773,7 +785,7 @@ repository/database adapter and must preserve existing audit and authority rules
 Verification recorded in `CHANGELOG.md` (not a claim that every subsystem has
 been tested):
 
-- 8 principles and terminology unittest cases pass.
+- 10 principles and terminology unittest cases pass after the requirements expansion.
 - The `magent terms` CLI command prints A–F registry data.
 - The package API exports the terminology constants and checker.
 

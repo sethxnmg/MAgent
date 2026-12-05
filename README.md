@@ -16,8 +16,10 @@ mechanisms:
    not authenticate operators or gate an external release operation.
 
 2. **Conflict Reduction and Constructive Communication** (`principles`)
-   — `PrinciplesChecker` exposes the requirements and records explicit caller
-   assessments. It does not inspect generated text or enforce these behaviors.
+   — Four principle groups cover supportive boundaries, educational feedback,
+   emotional/evidentiary separation, and non-escalatory reasoning.
+   `PrinciplesChecker` exposes their requirements and records explicit caller
+   assessments; it does not inspect generated text or enforce the behaviors.
 
 3. **Mitigation of Cognitive and Selection Bias** (`research_and_planning`,
    `hypothesis_verification_workflow`) — Supports recording non-confirming
@@ -27,7 +29,8 @@ mechanisms:
 4. **Separation of Verified Evidence from Assumptions** (`evidence_mapping`,
    `output_and_verification_requirements`) — Explicitly labels and separates
    source material, supported findings, interpretations, unverified
-   assumptions, and recommendations; documents evidence gaps and preserves
+   assumptions, and recommendations; treats emotions as valid experiences but
+   not as proof of a factual claim; documents evidence gaps and preserves
    uncertainty. Implemented by `EvidenceMap`, `SourceIndex`, `EvidenceItem`,
    `Finding`.
 

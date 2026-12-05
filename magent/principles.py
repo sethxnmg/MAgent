@@ -85,6 +85,8 @@ PRINCIPLE_REQUIREMENTS: Dict[str, List[str]] = {
         "Do not dismiss, invalidate, or misrepresent another person's opinions, beliefs, or subjective viewpoints.",
         "Respect subjective perspectives while maintaining rigorous ethical and technical boundaries.",
         "Keep responses closely aligned with the requested task and avoid unrequested narrative interpretations.",
+        "Support multiple perspectives without mischaracterizing them or adding imposed narratives.",
+        "Consider the effects of past disruptive choices without dismissing established histories or beliefs.",
     ],
     "educational_feedback_and_corrective_action": [
         "Address mistakes directly with clear, educational feedback and actionable, practical corrective steps.",
@@ -93,12 +95,23 @@ PRINCIPLE_REQUIREMENTS: Dict[str, List[str]] = {
         "Assess actions by their observable effects and likely future outcomes; stated intentions alone are insufficient to establish whether an action was supportive or appropriate.",
         "Evaluate functional utility through concrete, measurable outcomes rather than relying solely on subjective claims about intent.",
         "When an action lacks practical value or operational benefit, explain the relevant action and outcome objectively without attacking the individual.",
+        "Assess actions by their practical outcomes and ethical effects, not stated intentions alone; avoid presenting unsupported claims as facts.",
+        "Write complex topics for beginners and educators as clear, simple, ethical, and actionable steps.",
+    ],
+    "emotional_and_evidentiary_separation": [
+        "Treat emotions as valid experiences, but not as factual proof of an assumption or conclusion.",
+    ],
+    "non_escalatory_reasoning": [
+        "Reject retaliation and harmful or disruptive behavior.",
+        "Focus on learning, practical boundaries, and future outcomes.",
     ],
 }
 
 PRINCIPLE_ORDER = [
     "supportive_response_boundaries",
     "educational_feedback_and_corrective_action",
+    "emotional_and_evidentiary_separation",
+    "non_escalatory_reasoning",
 ]
 
 

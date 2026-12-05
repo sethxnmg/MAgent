@@ -13,6 +13,7 @@ The repository-level chronology is maintained in [`CHANGELOG.md`](../CHANGELOG.m
 3. **2026-12-05 — Specification alignment:** reduced principles to the two groups in `spec.json` and removed unsupported principle categories.
 4. **2026-12-05 — Documentation pass:** added capability, safety, system-log, agent-requirements, and technical-documentation files and linked them from the README.
 5. **2026-12-05 — Documentation accuracy pass:** clarified in-memory CLI behavior, non-enforced safeguards, interface differences, and control/user-space boundaries in the README and detailed documentation.
+6. **2026-12-05 — Agent requirements expansion:** added the requested emotional/evidentiary and non-escalation principles, multiple-perspective and educator-oriented requirements to `spec.json`, the structured principles registry, tests, and supporting documentation.
 
 This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred.
 
@@ -30,7 +31,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent/evidence.py` | `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `EvidenceMap` | Evidence/assumption separation and mapping |
 | `magent/governance.py` | `AuditTrail`, `AuditEntry`, `VersionedRecord` | In-memory append-style audit and version records |
 | `magent/workflow.py` | `HypothesisVerificationWorkflow`, `WorkflowStep` | 7-step hypothesis verification workflow |
-| `magent/principles.py` | `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity` | Constructive-communication principles review |
+| `magent/principles.py` | `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity` | Explicit review against four constructive-communication principle groups |
 | `magent/cli.py` | `main()`, command handlers | Command-line interface |
 | `test_principles.py` | `PrinciplesTests` | Unit tests for principles |
 
@@ -51,6 +52,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 
 - **Authority boundary:** treat the product as assistive and non-authoritative; keep consequential decisions and approvals with human operators. Do not impersonate commanders or enable role swapping. The package models conclusion status but does not authenticate operators or enforce access control.
 - **Evidence discipline:** distinguish source material, supported findings, interpretations, assumptions, and recommendations; carry source metadata and uncertainty where callers provide them.
+- **Communication and non-escalation:** acknowledge emotion as a valid experience without treating it alone as proof; support multiple perspectives without imposed narratives; reject retaliation and focus on ethical, practical outcomes. These are agent behavior requirements, not automatic package checks.
 - **Bias checks:** seek supporting and non-confirming evidence and compare alternatives using shared criteria. Current evaluation reports counts and a selection-bias heuristic; other listed checks and comparison scores are not automatically evaluated.
 - **Audit and change history:** use the audit/version APIs where traceability is needed. Their current storage is process-local, mutable, and not cryptographically protected.
 - **Specification boundary:** `--spec` is informational; runtime code does not load or enforce the JSON requirements file.
@@ -80,7 +82,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent present <hyp> <content> [--supported-by ...] [--uncertainty]` | Present conclusion for human review | Proposes `ConsequentialConclusion` in `pending`; step 7 complete; audit entry. NOT auto-released. |
 | `magent approve <conclusion_id> <operator>` | Human operator approves a pending conclusion | Sets status=`approved`, `approved_by`, `approved_at` |
 | `magent reject <conclusion_id> <operator>` | Human operator rejects a pending conclusion | Sets status=`rejected`, `approved_by`, `approved_at` |
-| `magent review <text>` | Prepare a principles review | No compliance mapping is accepted by the CLI; both principles are flagged "not assessed" and the command exits nonzero |
+| `magent review <text>` | Prepare a principles review | No compliance mapping is accepted by the CLI; all four principle groups are flagged "not assessed" and the command exits nonzero |
 | `magent terms` | Show the registered information terms | Read-only output of A–F terminology registry |
 | `magent audit [target]` | Show audit trail | Read-only export of `AuditTrail` entries |
 | `magent status <hyp>` | Show hypothesis status and evidence summary | Read-only view of `Hypothesis` + `EvidenceMap.summary()` |
