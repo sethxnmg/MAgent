@@ -103,3 +103,9 @@ Aligned code with the latest `spec.json`:
 - Extended manually supplied research source metadata with classification, technical-accuracy review status/notes, and optional repository/location fields. Human-supplied review status is not an automated accuracy finding.
 - Clarified the action/claim review checklist: separate intent from observable outcomes and consider source evidence, ethical effects, perspectives, assumptions, uncertainty, and constructive recommendations. Behavioral guidance remains human/orchestrator assessed, not automatically enforced.
 - Updated `spec.json`, the requirements, capabilities, safety, system log, technical guide, README, and hardware research notes to state the web-only task interface, local persistence boundaries, and excluded integrations/security features.
+
+#### Verification for this update
+
+- `python -m unittest discover -v`: **34 tests passed**.
+- `python -m pip wheel --no-deps .`: core wheel built successfully.
+- `python -m json.tool spec.json` and `git diff --check` passed.
