@@ -41,7 +41,23 @@ Aligned code with the latest `spec.json`:
 - Rewrote `test_principles.py` to test only spec-backed behavior.
 
 ### Documentation pass (2026-12-05)
-- Added `CHANGELOG.md`, `docs/CAPABILITIES.md`, `docs/SAFETY.md`, `docs/SYSTEM_LOG.md`, and `docs/AGENT_REQUIREMENTS.md`.
+- Added `CHANGELOG.md`, `docs/CAPABILITIES.md`, `docs/SAFETY.md`,
+  `docs/SYSTEM_LOG.md`, `docs/AGENT_REQUIREMENTS.md`, and
+  `docs/TECHNICAL_DOCUMENTATION.md`.
+- Updated `README.md` with links to the detailed documentation.
 
-### Not performed
-- Lint/typecheck/execution: no Python interpreter is installed in this environment (only Microsoft Store stubs). `pip install -e .` and `magent init` must be run once Python is available.
+### Verification pass (2026-12-05)
+- 8 principles and terminology unittest cases pass.
+- Python sources compile successfully.
+- `magent init` and `magent terms` execute successfully.
+
+### Documentation accuracy pass (2026-12-05)
+- Expanded the technical documentation to inventory repository source, test,
+  documentation, and generated metadata files; clarified architecture, data
+  flow, process-local state, and subsystem limits.
+- Corrected capability and safety descriptions to distinguish requirements
+  from enforced behavior, including the limits of authority status checks,
+  audit immutability, evidence validation, and automated principle review.
+- Documented control-space and user-space requirements, CLI/API differences,
+  and the lack of state persistence between CLI invocations.
+- Updated README examples and design notes to state these limitations.

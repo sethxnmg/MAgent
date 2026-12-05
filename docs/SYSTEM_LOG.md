@@ -2,7 +2,19 @@
 
 Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, version date December 4, 2026).
 
-This log covers control space (system internals, governance, authority, audit) and user space (CLI, programmatic API, human-operator decisions). It is a design-time record; runtime entries are produced by `AuditTrail` during execution.
+This log covers control space (system internals, governance, authority, audit) and user space (CLI, programmatic API, human-operator decisions). It is a design-time and repository-change record, not a live operational log. `AuditTrail` can collect selected in-process workflow events; it does not persist them across process exit.
+
+## System change history
+
+The repository-level chronology is maintained in [`CHANGELOG.md`](../CHANGELOG.md). Its recorded milestones are:
+
+1. **2026-12-05 — Initial implementation:** package scaffold, specification, core Python modules, CLI, and principles tests.
+2. **2026-12-05 — Design-correction pass:** removed unsupported text-pattern detection and a no-op authority check; corrected timestamp creation.
+3. **2026-12-05 — Specification alignment:** reduced principles to the two groups in `spec.json` and removed unsupported principle categories.
+4. **2026-12-05 — Documentation pass:** added capability, safety, system-log, agent-requirements, and technical-documentation files and linked them from the README.
+5. **2026-12-05 — Documentation accuracy pass:** clarified in-memory CLI behavior, non-enforced safeguards, interface differences, and control/user-space boundaries in the README and detailed documentation.
+
+This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred.
 
 ---
 
@@ -16,7 +28,7 @@ This log covers control space (system internals, governance, authority, audit) a
 | `magent/models.py` | `Hypothesis`, `HypothesisStatus` | Competing-hypothesis data model |
 | `magent/authority.py` | `AuthorityGate`, `ConsequentialConclusion` | Human decision-making authority gate |
 | `magent/evidence.py` | `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `EvidenceMap` | Evidence/assumption separation and mapping |
-| `magent/governance.py` | `AuditTrail`, `AuditEntry`, `VersionedRecord` | Append-only audit trail and non-destructive versioning |
+| `magent/governance.py` | `AuditTrail`, `AuditEntry`, `VersionedRecord` | In-memory append-style audit and version records |
 | `magent/workflow.py` | `HypothesisVerificationWorkflow`, `WorkflowStep` | 7-step hypothesis verification workflow |
 | `magent/principles.py` | `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity` | Constructive-communication principles review |
 | `magent/cli.py` | `main()`, command handlers | Command-line interface |
@@ -24,21 +36,30 @@ This log covers control space (system internals, governance, authority, audit) a
 
 ### Control-flow record (design-time)
 
-1. **Startup / init** — `magent init` prints the system role and confirms the spec path. No state is mutated.
+1. **Startup / init** — `magent init` prints the system role and configured spec path. It does not load or validate that file; no state is mutated.
 2. **Hypothesis definition (control)** — `define_alternative()` creates a `Hypothesis` in `DEFINED` status, appends an `AuditEntry` (action=`define_alternative`), and marks workflow step 1 complete.
 3. **Evidence indexing (control)** — `index_evidence()` creates `EvidenceItem` records (supporting or non_confirming stance), appends an `AuditEntry` (action=`index_evidence`), marks step 3 complete.
-4. **Evaluation (control)** — `evaluate_alternatives()` computes alignment counts, selection-bias risk, and checks; appends an `AuditEntry` (action=`evaluate_alternatives`), marks step 4 complete.
-5. **Parallel comparison (control)** — `compare_in_parallel()` assesses all hypotheses against uniform criteria; no conclusion forced; appends an `AuditEntry` (action=`compare_in_parallel`), marks step 5 complete.
+4. **Evaluation (control)** — `evaluate_alternatives()` counts evidence stances and sets the selection-bias heuristic; consistency/alignment/structural checks remain unchecked; appends an `AuditEntry` (action=`evaluate_alternatives`), marks step 4 complete.
+5. **Parallel comparison (control)** — `compare_in_parallel()` summarizes hypotheses and creates pending criterion scores; it does not rank or evaluate them; appends an `AuditEntry` (action=`compare_in_parallel`), marks step 5 complete.
 6. **Reasoning documentation (control)** — `document_reasoning()` records decision/rationale/risks/gaps; appends an `AuditEntry` (action=`document_reasoning`), marks step 6 complete.
 7. **Human-presentation boundary (control)** — `present_for_human_review()` calls `authority.propose_conclusion(...)`, creating a `ConsequentialConclusion` in `pending` status; appends an `AuditEntry` (action=`present_for_human_review`), marks step 7 complete. The conclusion is NOT released.
-8. **Human approval/reject/withdraw (control + user boundary)** — `approve_conclusion`, `reject_conclusion`, `withdraw_conclusion` mutate conclusion status and record operator + timestamp. No autonomous path exists to set status to `approved`.
-9. **Audit export (control)** — `AuditTrail.export()`, `entries_for_target()`, `entries_by_action()` provide read-only views of the immutable audit trail.
-10. **Principles review (control + user boundary)** — `PrinciplesChecker.assess(compliance)` / `review(text, compliance=None)` records compliance determinations; no auto-detection; unassessed principles are flagged for human review.
+8. **Human approval/reject/withdraw (control + user boundary)** — `approve_conclusion`, `reject_conclusion`, `withdraw_conclusion` change in-memory status and set operator/timestamp fields. The methods do not authenticate the operator or append their own audit entries. Status validation is not an external release-control mechanism.
+9. **Audit export (control)** — `AuditTrail.export()`, `entries_for_target()`, and `entries_by_action()` return entries held by that process. Entries are append-style by API convention, not immutable; fields and nested data can be mutated directly.
+10. **Principles review (control + user boundary)** — `PrinciplesChecker.assess(compliance)` / `review(text, compliance=None)` records caller-supplied compliance determinations; no text auto-detection occurs. With no compliance mapping, principles are flagged as unassessed.
 
-### Immutable audit fields (per `AuditEntry`)
-- `entry_id`, `action`, `actor` ("system" or human operator id), `target` (hypothesis/conclusion/workflow id), `detail`, `timestamp`.
+### Control-space requirements
 
-### Versioning model (non-destructive)
+- **Authority boundary:** treat the product as assistive and non-authoritative; keep consequential decisions and approvals with human operators. Do not impersonate commanders or enable role swapping. The package models conclusion status but does not authenticate operators or enforce access control.
+- **Evidence discipline:** distinguish source material, supported findings, interpretations, assumptions, and recommendations; carry source metadata and uncertainty where callers provide them.
+- **Bias checks:** seek supporting and non-confirming evidence and compare alternatives using shared criteria. Current evaluation reports counts and a selection-bias heuristic; other listed checks and comparison scores are not automatically evaluated.
+- **Audit and change history:** use the audit/version APIs where traceability is needed. Their current storage is process-local, mutable, and not cryptographically protected.
+- **Specification boundary:** `--spec` is informational; runtime code does not load or enforce the JSON requirements file.
+- **Output discipline:** keep work in the stated scope and disclose uncertainty. This is an agent/operator requirement, not an automatic output validator.
+
+### Audit fields (per `AuditEntry`)
+- `entry_id`, `action`, `actor` (conventionally `"system"` or a human operator id; not validated), `target` (hypothesis/conclusion/workflow id), `detail`, `timestamp`.
+
+### Versioning model (append-style)
 - `VersionedRecord.add_version(data, actor)` appends a new version; prior versions are never overwritten or deleted. `current()` returns the latest; `history()` returns all versions.
 
 ---
@@ -51,17 +72,29 @@ This log covers control space (system internals, governance, authority, audit) a
 |---------|-------------|----------------------|
 | `magent init` | Show system role and spec path | Read-only; no state mutation |
 | `magent define <id> <name> <desc> <bounds> <obj> <scope> [--tag ...]` | Define a hypothesis alternative | Creates `Hypothesis`; step 1 complete; audit entry |
-| `magent add-evidence <hyp> <evid> <content> [--stance supporting\|non_confirming] [--type direct\|indirect] [--provenance] [--methodology] [--relevance] [--limitations]` | Index evidence for a hypothesis | Creates `EvidenceItem`; step 3 complete; audit entry |
-| `magent add-finding <hyp> <fid> <type> <content> [--evidence-ref ...] [--verified] [--uncertainty]` | Add a labeled finding | Creates `Finding` separated from source material |
+| `magent add-evidence <hyp> <evid> <content> [--stance supporting\|non_confirming] [--type direct\|indirect] [--provenance] [--methodology] [--relevance] [--limitations]` | Add evidence to the in-memory map | Creates `EvidenceItem` directly; does not execute workflow step 3 or append an audit entry |
+| `magent add-finding <hyp> <fid> <type> <content> [--evidence-ref ...] [--verified] [--uncertainty]` | Add a labeled finding | Creates `Finding` directly; does not append an audit entry |
 | `magent evaluate <hyp>...` | Evaluate alternatives | Runs step 4 checks; audit entry |
 | `magent compare <hyp>...` | Compare hypotheses in parallel | Runs step 5; no forced conclusion; audit entry |
 | `magent document <hyp> <decision> <rationale> [--risk ...] [--scope-change ...] [--open-question ...]` | Document reasoning | Runs step 6; audit entry |
 | `magent present <hyp> <content> [--supported-by ...] [--uncertainty]` | Present conclusion for human review | Proposes `ConsequentialConclusion` in `pending`; step 7 complete; audit entry. NOT auto-released. |
 | `magent approve <conclusion_id> <operator>` | Human operator approves a pending conclusion | Sets status=`approved`, `approved_by`, `approved_at` |
 | `magent reject <conclusion_id> <operator>` | Human operator rejects a pending conclusion | Sets status=`rejected`, `approved_by`, `approved_at` |
-| `magent review <text> [--compliance ...]` | Review text against principles | Records structured review; if no compliance given, all principles flagged "not assessed" |
+| `magent review <text>` | Prepare a principles review | No compliance mapping is accepted by the CLI; both principles are flagged "not assessed" and the command exits nonzero |
+| `magent terms` | Show the registered information terms | Read-only output of A–F terminology registry |
 | `magent audit [target]` | Show audit trail | Read-only export of `AuditTrail` entries |
 | `magent status <hyp>` | Show hypothesis status and evidence summary | Read-only view of `Hypothesis` + `EvidenceMap.summary()` |
+
+**State limitation:** `_framework()` creates fresh workflow, authority, evidence, and audit objects for every CLI command. Invocations do not share hypotheses, conclusions, or audit entries. For example, a later `magent approve` cannot approve a conclusion created by a previous `magent present`; it reports an unknown conclusion. `audit` and `status` cannot retrieve state created by previous invocations. There is no CLI persistence backend.
+
+### User-space requirements
+
+- Supply the task objective, scope, hypothesis boundaries, and source details; do not treat missing metadata as validated facts.
+- Provide supporting and non-confirming material when available, and identify evidence gaps and limitations.
+- Treat evaluation output as a checklist/heuristic, not as proof of logical consistency or technical correctness.
+- A human operator is responsible for an explicit approval decision. The operator string is caller-supplied and is not an authenticated identity.
+- Review text against the published principle requirements and supply the compliance mapping explicitly; `magent review` without a mapping reports unassessed principles and exits nonzero.
+- Use the Python API with shared objects for a stateful in-process workflow. Do not rely on separate CLI invocations to preserve state.
 
 ### Programmatic API (user space)
 
@@ -100,10 +133,12 @@ conclusion = wf.present_for_human_review("H1", "conclusion text", supported_by=[
 authority.approve_conclusion("conclusion-H1", "operator-id")
 ```
 
+The Python API can share state while caller-owned objects remain in the same process; state is lost when the process exits. `expand_and_classify_research()` is available in the Python workflow but has no CLI subcommand. `withdraw_conclusion()` is also Python-only.
+
 ### Human-operator responsibilities (user space)
-- Provide compliance determinations for principles review (`assess(compliance=...)`).
+- Provide compliance determinations for principles review (`assess(compliance=...)`); a text-only review does not determine compliance.
 - Approve, reject, or withdraw consequential conclusions (`approve_conclusion` / `reject_conclusion` / `withdraw_conclusion`).
-- Supply evidence gaps, limitations, and uncertainty fields when data is incomplete.
+- Supply evidence gaps, limitations, and uncertainty fields when data is incomplete; the implementation does not infer them.
 - Define hypothesis boundaries, objective, and scope within project objectives.
 
 ---
@@ -111,5 +146,6 @@ authority.approve_conclusion("conclusion-H1", "operator-id")
 ## Log boundaries
 
 - **Included:** All module/class/function definitions, CLI commands, control-flow steps, audit fields, versioning model, and human-operator responsibilities as implemented in the repository.
-- **Not included (no runtime data):** No Python interpreter is installed in this environment, so no runtime audit entries, CLI executions, or test runs have occurred. This log is a design-time specification of what the system will record when executed.
+- **Runtime boundary:** This file is not an execution log. Runtime audit entries exist only if a workflow instance is used in-process and are lost at process exit. The CLI currently cannot persist or display records from earlier invocations.
+- **Verification boundary:** `CHANGELOG.md` records test and CLI verification claims from implementation work. The current test file covers principles and terminology, not complete CLI, authority, workflow, evidence, or governance behavior.
 - **Excluded by design:** No external services, databases, network calls, or third-party integrations are part of the control or user space.

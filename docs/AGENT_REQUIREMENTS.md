@@ -20,6 +20,8 @@ Provide an assistive, non-authoritative verification agent framework that evalua
 
 **Implementation requirement:** Any consequential conclusion must enter a `pending` state and require explicit human approval before release. The agent must expose a gate that blocks autonomous release.
 
+**Control-space boundary:** These are requirements for the agent's behavior and operating design. The current `AuthorityGate` models pending/approved/rejected/withdrawn statuses but does not authenticate operator identity, enforce access control, persist state, or connect approval to an external release operation. Do not treat the class as a security boundary.
+
 ## 3. Principles (principles)
 
 The agent must adhere to the following constructive-communication principles. Compliance is a review determination (human or orchestration layer); the agent must not auto-detect violations via keywords or regex.
@@ -55,6 +57,8 @@ The agent must adhere to the following constructive-communication principles. Co
 3. relevance
 4. timestamp
 5. limitations
+
+The current Python workflow's research-expansion method returns `SourceIndex` objects but does not store them. `index_evidence()` stores source metadata with evidence; callers should supply a timestamp explicitly because an omitted timestamp is set to an empty string on this path.
 
 ## 5. Evidence mapping (evidence_mapping)
 
@@ -101,6 +105,8 @@ The agent must implement all seven steps, in order, per hypothesis:
 
 **Audit requirement:** Every analytical decision and operational adjustment must produce an immutable, append-only audit record containing action, actor, target, detail, and timestamp. Prior record versions must be preserved non-destructively.
 
+**Implementation gap:** Current audit records are process-local and mutable by direct Python access. Workflow methods append selected events; authority, evidence, and principle operations do not all generate audit entries. The requirement above is normative and is not fully guaranteed by the present implementation.
+
 ## 8. Output and verification requirements
 
 **Required behaviors:**
@@ -121,15 +127,34 @@ Evaluate actions and claims using available evidence, context, practical outcome
 
 Provide a transparent framework for evaluating competing hypotheses and their potential effects on team dynamics. Distinguish evidence from interpretation, support constructive correction, document analytical limits, and preserve human authority.
 
-## 11. Interface requirements
+## 11. Control-space and user-space requirements
 
-**CLI (`magent` console script):**
+### 11.1 Control space
+
+- Keep the system role fixed as assistive and non-authoritative.
+- Preserve explicit evidence, finding type, source metadata, uncertainty, workflow-step, and audit fields.
+- Keep principle requirements and information terminology aligned with `spec.json`; do not invent mappings, checks, or behavioral guarantees.
+- Expose incomplete checks as unchecked/pending rather than converting them into positive findings.
+- Preserve prior records and make state limitations visible. The current in-memory implementation must not be represented as durable or tamper-proof.
+
+### 11.2 User space
+
+- Users/operators provide a scoped objective, hypothesis alternatives, evidence and its provenance, findings, uncertainty, and any explicit principle compliance determination.
+- Users/operators inspect evidence summaries, pending checks, and gaps before relying on output.
+- Only a human operator should decide approval, rejection, or withdrawal. The current operator field is descriptive input and does not verify identity.
+- The CLI is currently stateless between invocations. Users needing a multi-step workflow must use shared Python API objects in one process or provide an external persistence layer; the latter is not included in this repository.
+
+## 12. Interface requirements
+
+**Current CLI (`magent` console script):**
 - `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`.
+- CLI commands do not persist or share state between invocations. `approve`, `audit`, and `status` cannot operate on objects created in a prior invocation.
 
-**Python API:**
+**Current Python API (exported from package unless stated otherwise):**
 - `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`, `INFORMATION_OPERATION_ORDER`, `INFORMATION_TERM_REGISTRY`.
+- `VersionedRecord` is defined in `magent.governance` but is not re-exported from the top-level `magent` package. `withdraw_conclusion()` and `list_blocked_actions()` are methods, not CLI subcommands.
 
-## 11.1 Information terminology requirements
+## 12.1 Information terminology requirements
 
 - A maps to `Select`.
 - B maps to `Apply`.
@@ -139,7 +164,7 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - F remains unassigned because no sixth term was supplied.
 - The registry must preserve the exact sequence and must not invent or reorder terms.
 
-## 12. Non-functional requirements
+## 13. Non-functional requirements
 
 - **Language:** Python 3.9+, standard library only; no third-party dependencies.
 - **Safety:** No autonomous consequential decisions; no commander-mode; no role swapping; no automated principle-violation detection; no forced conclusions.
@@ -147,14 +172,14 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - **Determinism:** Given the same inputs and an explicit compliance mapping, `PrinciplesChecker.assess()` must produce the same `PrinciplesReview`.
 - **Testability:** Unit tests must cover principles requirements and compliance assessment without relying on runtime execution.
 
-## 13. Exclusions (out of scope)
+## 14. Exclusions (out of scope)
 
 - Automated text scanning, keyword lists, or regex-based violation detection (the spec defines none).
 - Invented A–F mappings, A–F terms, or a sixth operation not present in the supplied specification.
 - Database, network, or external service integration.
 - Any behavior that assumes commander-level authority, impersonates a commander, permits role swapping, or releases consequential decisions autonomously.
 
-## 14. Acceptance criteria
+## 15. Acceptance criteria
 
 1. All seven workflow steps are implemented and executable per hypothesis.
 2. `SourceIndex` captures exactly provenance, methodology, relevance, timestamp, limitations.
@@ -163,6 +188,6 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 5. `PrinciplesChecker` exposes verbatim requirement statements for the two principles and does not auto-detect violations.
 6. `AuditTrail` is append-only; `VersionedRecord` preserves prior versions.
 7. All evidence stances (`supporting`, `non_confirming`) are supported.
-8. CLI and Python API provide parity for all commands/functions.
+8. CLI and Python API expose their documented operations; persistent cross-invocation CLI state is not a current capability.
 9. A–E terminology mappings preserve the supplied sequence and F remains unassigned.
 10. `magent terms` returns the registered A–F mapping without making unsupported claims.

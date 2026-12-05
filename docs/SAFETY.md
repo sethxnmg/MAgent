@@ -4,54 +4,55 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ## Safety measures
 
-### S1. No autonomous consequential decisions (human authority preservation)
-- **Mechanism:** `AuthorityGate` enforces that all consequential conclusions enter a `pending` state and require explicit human approval via `approve_conclusion(conclusion_id, operator)`.
-- **Effect:** The system cannot make or release consequential decisions, assume commander-level authority, impersonate a commander, or permit role swapping.
-- **Enforcement point:** `present_for_human_review()` proposes but does not release; `is_release_blocked()` returns `True` until a human operator approves.
+### S1. Human review boundary for consequential conclusions
+- **Mechanism:** `AuthorityGate.propose_conclusion()` creates a `pending` conclusion; `approve_conclusion()` changes a pending conclusion's status after receiving an operator identifier. `is_release_blocked()` reports blocked unless status is `approved`.
+- **Effect and limit:** The code models a human approval state transition. It does not authenticate the operator, connect approval to an external release action, or itself prevent other application code from using conclusion content. `present_for_human_review()` does not release a conclusion.
+- **Prohibited behavior:** The specified agent must not assume commander-level authority, impersonate a commander, or permit role swapping. The package does not implement a general role/identity enforcement system.
 
 ### S2. No automated principle-violation detection
 - **Mechanism:** `PrinciplesChecker` does not scan text with regexes or keywords. Compliance is determined explicitly by a caller (human reviewer or orchestration layer) via `assess(compliance, ...)`. When no compliance mapping is supplied, every principle is flagged as "not assessed" and requires human review.
 - **Effect:** Prevents false positives/negatives from unsupported pattern matching from being presented as authoritative judgments. Compliance determination remains a human responsibility.
 
-### S3. Evidence-over-emotion separation
-- **Mechanism:** `EvidenceMap` separates `source_material`, `supported_finding`, `interpretation`, `assumption`, and `recommendation`. Unverified assumptions are labeled; evidence gaps are recorded via `record_evidence_gap()`.
-- **Effect:** Feelings/opinions are acknowledged as valid experiences but are never treated alone as proof of a claim. Uncertainty is preserved rather than forcing an unsupported conclusion.
+### S3. Evidence and analytical-label separation
+- **Mechanism:** `EvidenceMap` supports separate `source_material`, `supported_finding`, `interpretation`, `assumption`, and `recommendation` finding types. Callers can mark findings unverified and record evidence gaps.
+- **Effect and limit:** The data model provides labels and gap fields; it does not verify claims, enforce finding-type validity at runtime, or prevent callers from mislabeling information. Uncertainty is retained only when callers provide it.
 
-### S4. Confirmation-bias mitigation
-- **Mechanism:** `index_evidence()` records both `supporting` and `non_confirming` stances. `evaluate_alternatives()` flags `selection_bias_risk` as "high" when no non-confirming evidence exists. `compare_in_parallel()` assesses all hypotheses concurrently against uniform criteria with no forced conclusion.
-- **Effect:** Counteracts premature commitment to a single narrative.
+### S4. Confirmation-bias support
+- **Mechanism:** `index_evidence()` accepts `supporting` and `non_confirming` stances. `evaluate_alternatives()` flags `selection_bias_risk` as `"high"` when no non-confirming evidence exists. `compare_in_parallel()` builds summaries against shared criteria without forcing a conclusion.
+- **Effect and limit:** These fields and a simple count heuristic can prompt consideration of counter-evidence; the package does not conduct research, generate counterarguments, evaluate competing hypotheses substantively, or establish that bias has been eliminated.
 
-### S5. Append-only, non-destructive audit trail
-- **Mechanism:** `AuditTrail` entries are immutable once appended; `VersionedRecord` preserves all prior versions when a record is updated.
-- **Effect:** Every analytical adjustment and operational decision is traceable; no history is destroyed.
+### S5. Append-style audit and version records
+- **Mechanism:** `AuditTrail` and `VersionedRecord` expose methods that append entries and versions while retaining earlier list entries.
+- **Effect and limit:** Append-only behavior is by API convention, not a technical immutability guarantee. The dataclasses and nested dictionaries/lists remain mutable; state is in memory only, not durable, cryptographically sealed, or comprehensive. Only workflow operations that explicitly append audit entries are recorded.
 
 ### S6. Scope discipline
-- **Mechanism:** Hypotheses carry explicit `boundaries`, `objective`, and `scope`; research/planning stays within defined scope and does not reinterpret objectives or add unapproved scope.
-- **Effect:** Prevents scope creep and unintended operational expansion.
+- **Mechanism:** Hypotheses carry `boundaries`, `objective`, and `scope` fields, and the specification requires the agent to stay within them.
+- **Effect and limit:** The fields support documenting scope; the package does not enforce that later evidence, findings, or outputs stay within those limits.
 
-### S7. Output verification before delivery
-- **Mechanism:** Output requirements mandate rechecking the complete response for technical correctness, scope alignment, and unintended modifications before delivery; consequential conclusions are presented for human review.
-- **Effect:** Reduces risk of delivering incorrect or out-of-scope content.
+### S7. Output verification as an operating requirement
+- **Mechanism:** `spec.json` requires rechecking output for correctness, scope alignment, and unintended modifications. Consequential conclusions are represented as pending for human review.
+- **Effect and limit:** This is a process requirement, not an automated package-level output validator. `PrinciplesChecker` does not inspect text to detect violations, and no response-generation pipeline is implemented here.
 
 ## Supporting designs
 
 ### D1. Standard-library-only implementation
-- No third-party dependencies; runs on Python 3.9+ with only the standard library. Reduces supply-chain and dependency risk.
+- No third-party runtime dependencies; package metadata requires Python 3.9+ and setuptools for building. This reduces runtime dependency exposure but does not remove build-tool or Python supply-chain considerations.
 
 ### D2. Structured data models
-- All entities (`Hypothesis`, `EvidenceItem`, `Finding`, `SourceIndex`, `ConsequentialConclusion`, `AuditEntry`, `VersionedRecord`) are plain dataclasses with `to_dict()` / export support for serialization and audit export.
+- Data structures such as `Hypothesis`, `EvidenceItem`, `Finding`, `SourceIndex`, `ConsequentialConclusion`, `AuditEntry`, and `VersionedRecord` organize records. Only some types provide `to_dict()`; this is not a uniform serialization contract.
 
-### D3. CLI and programmatic API parity
-- Every capability is available both through the `magent` console script and the `magent` Python package API, enabling both interactive and integrated use.
+### D3. Separate CLI and Python interfaces
+- The `magent` CLI exposes a subset of package functions. Some operations, including research expansion, conclusion withdrawal, and blocked-action listing, are Python-only.
+- Each CLI invocation creates new in-memory objects. The CLI has no persistence, so stateful operations cannot be chained across invocations as currently implemented.
 
 ### D4. Test coverage
 - `test_principles.py` provides unittest coverage for principles requirements, compliance assessment, and unknown-principle handling.
 
-### D5. Documented traceability
-- `CHANGELOG.md`, `docs/CAPABILITIES.md`, `docs/SAFETY.md`, `docs/SYSTEM_LOG.md`, and `docs/AGENT_REQUIREMENTS.md` maintain a complete record of changes, features, safety measures, system log, and agent requirements.
+### D5. Documentation and change traceability
+- `CHANGELOG.md` records repository-level changes; the documentation files describe requirements, capabilities, safety boundaries, technical structure, and system-log boundaries. Runtime records are separate and currently in-memory.
 
-### D6. Clear environment limitation statement
-- All docs and README state that execution/lint/typecheck could not be performed because no Python interpreter is installed in this environment, preventing false claims of verified runtime behavior.
+### D6. Verification claims
+- Verification statements should identify their source and scope (for example, test results recorded in `CHANGELOG.md` versus checks run for a particular documentation update). Do not imply that the package's complete behavior is covered by its current test suite.
 
 ## What is NOT implemented (spec does not require it)
 - Automated text scanning / keyword / regex violation detection.
