@@ -1,0 +1,182 @@
+"""Evidence mapping.
+
+Mechanism 4: Separation of Verified Evidence from Assumptions.
+
+Separates source material, supported findings, interpretations, assumptions,
+and recommendations. Maps direct and indirect evidence per hypothesis.
+Preserves uncertainty and evidence gaps; never presents unverified claims as
+established findings. Maintains traceability between source evidence,
+verification checks, and conclusions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class FindingType:
+    SOURCE_MATERIAL = "source_material"
+    SUPPORTED_FINDING = "supported_finding"
+    INTERPRETATION = "interpretation"
+    ASSUMPTION = "assumption"
+    RECOMMENDATION = "recommendation"
+
+
+@dataclass
+class SourceIndex:
+    """Source metadata for auditability and traceability (step 3: Index evidence)."""
+
+    provenance: str
+    methodology: str
+    relevance: str
+    timestamp: str = field(default_factory=utc_now)
+    limitations: str = ""
+
+    def to_dict(self) -> Dict[str, str]:
+        return {
+            "provenance": self.provenance,
+            "methodology": self.methodology,
+            "relevance": self.relevance,
+            "timestamp": self.timestamp,
+            "limitations": self.limitations,
+        }
+
+
+@dataclass
+class EvidenceItem:
+    """A single piece of evidence mapped to a hypothesis."""
+
+    id: str
+    hypothesis_id: str
+    source: SourceIndex
+    content: str
+    evidence_type: str  # "direct" or "indirect"
+    stance: str  # "supporting" or "non_confirming"
+    verified: bool = False
+    created_at: str = field(default_factory=utc_now)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "hypothesis_id": self.hypothesis_id,
+            "source": self.source.to_dict(),
+            "content": self.content,
+            "evidence_type": self.evidence_type,
+            "stance": self.stance,
+            "verified": self.verified,
+            "created_at": self.created_at,
+            "metadata": dict(self.metadata),
+        }
+
+
+@dataclass
+class Finding:
+    """A labeled output separated from raw source material."""
+
+    id: str
+    hypothesis_id: str
+    finding_type: str  # FindingType
+    content: str
+    evidence_refs: List[str] = field(default_factory=list)  # evidence item ids
+    verified: bool = False
+    uncertainty: str = ""
+    created_at: str = field(default_factory=utc_now)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "hypothesis_id": self.hypothesis_id,
+            "finding_type": self.finding_type,
+            "content": self.content,
+            "evidence_refs": list(self.evidence_refs),
+            "verified": self.verified,
+            "uncertainty": self.uncertainty,
+            "created_at": self.created_at,
+            "metadata": dict(self.metadata),
+        }
+
+
+class EvidenceMap:
+    """Maps evidence and findings per hypothesis with strict separation."""
+
+    def __init__(self) -> None:
+        self._evidence: Dict[str, EvidenceItem] = {}
+        self._findings: Dict[str, Finding] = {}
+        self._hypothesis_evidence: Dict[str, List[str]] = {}
+        self._hypothesis_findings: Dict[str, List[str]] = {}
+        self._evidence_gaps: Dict[str, List[str]] = {}
+
+    def add_evidence(self, item: EvidenceItem) -> None:
+        self._evidence[item.id] = item
+        self._hypothesis_evidence.setdefault(item.hypothesis_id, []).append(item.id)
+
+    def add_finding(self, finding: Finding) -> None:
+        self._findings[finding.id] = finding
+        self._hypothesis_findings.setdefault(finding.hypothesis_id, []).append(finding.id)
+
+    def get_evidence(self, item_id: str) -> Optional[EvidenceItem]:
+        return self._evidence.get(item_id)
+
+    def get_finding(self, finding_id: str) -> Optional[Finding]:
+        return self._findings.get(finding_id)
+
+    def evidence_for_hypothesis(self, hypothesis_id: str) -> List[EvidenceItem]:
+        return [
+            self._evidence[eid]
+            for eid in self._hypothesis_evidence.get(hypothesis_id, [])
+        ]
+
+    def findings_for_hypothesis(self, hypothesis_id: str) -> List[Finding]:
+        return [
+            self._findings[fid]
+            for fid in self._hypothesis_findings.get(hypothesis_id, [])
+        ]
+
+    def findings_by_type(
+        self, hypothesis_id: str, finding_type: str
+    ) -> List[Finding]:
+        return [
+            f
+            for f in self.findings_for_hypothesis(hypothesis_id)
+            if f.finding_type == finding_type
+        ]
+
+    def record_evidence_gap(self, hypothesis_id: str, gap: str) -> None:
+        """Document missing information and preserve uncertainty."""
+        self._evidence_gaps.setdefault(hypothesis_id, []).append(gap)
+
+    def evidence_gaps(self, hypothesis_id: str) -> List[str]:
+        return list(self._evidence_gaps.get(hypothesis_id, []))
+
+    def unverified_findings(self, hypothesis_id: str) -> List[Finding]:
+        """Findings that are not verified (assumptions/interpretations flagged)."""
+        return [
+            f for f in self.findings_for_hypothesis(hypothesis_id) if not f.verified
+        ]
+
+    def summary(self, hypothesis_id: str) -> Dict[str, Any]:
+        return {
+            "hypothesis_id": hypothesis_id,
+            "evidence_count": len(self.evidence_for_hypothesis(hypothesis_id)),
+            "finding_count": len(self.findings_for_hypothesis(hypothesis_id)),
+            "by_type": {
+                t: len(self.findings_by_type(hypothesis_id, t))
+                for t in (
+                    FindingType.SOURCE_MATERIAL,
+                    FindingType.SUPPORTED_FINDING,
+                    FindingType.INTERPRETATION,
+                    FindingType.ASSUMPTION,
+                    FindingType.RECOMMENDATION,
+                )
+            },
+            "evidence_gaps": self.evidence_gaps(hypothesis_id),
+            "unverified_findings": [f.id for f in self.unverified_findings(hypothesis_id)],
+        }

@@ -1,0 +1,39 @@
+"""Axiom Hive Team Dynamic Management Assistant.
+
+Assistive and non-authoritative analysis and verification framework.
+Preserves human authority over consequential conclusions, approvals, and actions.
+"""
+
+__version__ = "0.1.0"
+
+from .authority import AuthorityGate, ConsequentialConclusion
+from .evidence import (
+    EvidenceItem,
+    EvidenceMap,
+    Finding,
+    FindingType,
+    SourceIndex,
+)
+from .governance import AuditTrail, AuditEntry
+from .models import Hypothesis, HypothesisStatus
+from .principles import PrinciplesReview, ReviewFinding, ReviewSeverity
+from .workflow import HypothesisVerificationWorkflow, WorkflowStep
+
+__all__ = [
+    "AuthorityGate",
+    "ConsequentialConclusion",
+    "EvidenceItem",
+    "EvidenceMap",
+    "Finding",
+    "FindingType",
+    "SourceIndex",
+    "AuditTrail",
+    "AuditEntry",
+    "Hypothesis",
+    "HypothesisStatus",
+    "PrinciplesReview",
+    "ReviewFinding",
+    "ReviewSeverity",
+    "HypothesisVerificationWorkflow",
+    "WorkflowStep",
+]

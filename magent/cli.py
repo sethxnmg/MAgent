@@ -1,0 +1,362 @@
+"""Command-line interface for the Axiom Hive verification framework."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import List, Optional
+
+from .authority import AuthorityGate
+from .evidence import (
+    EvidenceItem,
+    EvidenceMap,
+    Finding,
+    FindingType,
+    SourceIndex,
+)
+from .governance import AuditEntry, AuditTrail
+from .principles import PrinciplesChecker, ReviewSeverity
+from .workflow import (
+    HypothesisVerificationWorkflow,
+    WorkflowStep,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="magent",
+        description="Axiom Hive Team Dynamic Management Assistant - assistive verification framework.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def add_common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--spec", default="spec.json", help="Path to spec.json (informational).")
+
+    # init
+    p_init = sub.add_parser("init", help="Initialize the framework and print the spec role.")
+    add_common(p_init)
+
+    # define
+    p_def = sub.add_parser("define", help="Step 1: define a hypothesis alternative.")
+    add_common(p_def)
+    p_def.add_argument("id")
+    p_def.add_argument("name")
+    p_def.add_argument("description")
+    p_def.add_argument("boundaries")
+    p_def.add_argument("objective")
+    p_def.add_argument("scope")
+    p_def.add_argument("--tag", action="append", default=[])
+
+    # add-evidence
+    p_ev = sub.add_parser("add-evidence", help="Step 3: index evidence for a hypothesis.")
+    add_common(p_ev)
+    p_ev.add_argument("hypothesis_id")
+    p_ev.add_argument("evidence_id")
+    p_ev.add_argument("content")
+    p_ev.add_argument("--stance", choices=["supporting", "non_confirming"], default="supporting")
+    p_ev.add_argument("--type", choices=["direct", "indirect"], default="direct")
+    p_ev.add_argument("--provenance", default="")
+    p_ev.add_argument("--methodology", default="")
+    p_ev.add_argument("--relevance", default="")
+    p_ev.add_argument("--limitations", default="")
+
+    # add-finding
+    p_fi = sub.add_parser("add-finding", help="Add a labeled finding separated from source material.")
+    add_common(p_fi)
+    p_fi.add_argument("hypothesis_id")
+    p_fi.add_argument("finding_id")
+    p_fi.add_argument(
+        "finding_type",
+        choices=[
+            FindingType.SOURCE_MATERIAL,
+            FindingType.SUPPORTED_FINDING,
+            FindingType.INTERPRETATION,
+            FindingType.ASSUMPTION,
+            FindingType.RECOMMENDATION,
+        ],
+    )
+    p_fi.add_argument("content")
+    p_fi.add_argument("--evidence-ref", action="append", default=[])
+    p_fi.add_argument("--verified", action="store_true")
+    p_fi.add_argument("--uncertainty", default="")
+
+    # evaluate
+    p_eval = sub.add_parser("evaluate", help="Step 4: evaluate alternatives.")
+    add_common(p_eval)
+    p_eval.add_argument("hypothesis_ids", nargs="+")
+
+    # compare
+    p_cmp = sub.add_parser("compare", help="Step 5: compare hypotheses in parallel.")
+    add_common(p_cmp)
+    p_cmp.add_argument("hypothesis_ids", nargs="+")
+
+    # document
+    p_doc = sub.add_parser("document", help="Step 6: document reasoning.")
+    add_common(p_doc)
+    p_doc.add_argument("hypothesis_id")
+    p_doc.add_argument("decision")
+    p_doc.add_argument("rationale")
+    p_doc.add_argument("--risk", action="append", default=[])
+    p_doc.add_argument("--scope-change", action="append", default=[])
+    p_doc.add_argument("--open-question", action="append", default=[])
+
+    # present
+    p_pres = sub.add_parser("present", help="Step 7: present conclusion for human review.")
+    add_common(p_pres)
+    p_pres.add_argument("hypothesis_id")
+    p_pres.add_argument("content")
+    p_pres.add_argument("--supported-by", action="append", default=[])
+    p_pres.add_argument("--uncertainty", default="")
+
+    # approve
+    p_app = sub.add_parser("approve", help="Human operator approves a pending conclusion.")
+    add_common(p_app)
+    p_app.add_argument("conclusion_id")
+    p_app.add_argument("operator")
+
+    # reject
+    p_rej = sub.add_parser("reject", help="Human operator rejects a pending conclusion.")
+    add_common(p_rej)
+    p_rej.add_argument("conclusion_id")
+    p_rej.add_argument("operator")
+
+    # review (principles)
+    p_review = sub.add_parser("review", help="Review text against constructive-communication principles.")
+    add_common(p_review)
+    p_review.add_argument("text")
+
+    # audit
+    p_audit = sub.add_parser("audit", help="Show audit trail.")
+    add_common(p_audit)
+    p_audit.add_argument("target", nargs="?")
+
+    # status
+    p_status = sub.add_parser("status", help="Show workflow status for a hypothesis.")
+    add_common(p_status)
+    p_status.add_argument("hypothesis_id")
+
+    return parser
+
+
+def _framework() -> HypothesisVerificationWorkflow:
+    authority = AuthorityGate()
+    evidence = EvidenceMap()
+    governance = AuditTrail()
+    principles = PrinciplesChecker()
+    return HypothesisVerificationWorkflow(authority, evidence, governance, principles)
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    print("Axiom Hive Team Dynamic Management Assistant")
+    print("Role:", AuthorityGate().role)
+    print("Spec:", args.spec)
+    return 0
+
+
+def cmd_define(args: argparse.Namespace) -> int:
+    wf = _framework()
+    hyp = wf.define_alternative(
+        hypothesis_id=args.id,
+        name=args.name,
+        description=args.description,
+        boundaries=args.boundaries,
+        objective=args.objective,
+        scope=args.scope,
+        tags=args.tag,
+    )
+    print(json.dumps({
+        "id": hyp.id,
+        "name": hyp.name,
+        "status": hyp.status,
+        "steps_complete": wf.completed_steps(hyp.id),
+    }, indent=2))
+    return 0
+
+
+def cmd_add_evidence(args: argparse.Namespace) -> int:
+    wf = _framework()
+    source = SourceIndex(
+        provenance=args.provenance,
+        methodology=args.methodology,
+        relevance=args.relevance,
+        limitations=args.limitations,
+    )
+    item = EvidenceItem(
+        id=args.evidence_id,
+        hypothesis_id=args.hypothesis_id,
+        source=source,
+        content=args.content,
+        evidence_type=args.type,
+        stance=args.stance,
+    )
+    wf.evidence.add_evidence(item)
+    print(json.dumps({
+        "evidence_id": item.id,
+        "hypothesis_id": item.hypothesis_id,
+        "stance": item.stance,
+        "verified": item.verified,
+    }, indent=2))
+    return 0
+
+
+def cmd_add_finding(args: argparse.Namespace) -> int:
+    wf = _framework()
+    finding = Finding(
+        id=args.finding_id,
+        hypothesis_id=args.hypothesis_id,
+        finding_type=args.finding_type,
+        content=args.content,
+        evidence_refs=args.evidence_ref,
+        verified=args.verified,
+        uncertainty=args.uncertainty,
+    )
+    wf.evidence.add_finding(finding)
+    print(json.dumps({
+        "finding_id": finding.id,
+        "finding_type": finding.finding_type,
+        "verified": finding.verified,
+        "uncertainty": finding.uncertainty,
+    }, indent=2))
+    return 0
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    wf = _framework()
+    results = wf.evaluate_alternatives(args.hypothesis_ids)
+    print(json.dumps(results, indent=2))
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    wf = _framework()
+    comparison = wf.compare_in_parallel(args.hypothesis_ids)
+    print(json.dumps(comparison, indent=2))
+    return 0
+
+
+def cmd_document(args: argparse.Namespace) -> int:
+    wf = _framework()
+    record = wf.document_reasoning(
+        hypothesis_id=args.hypothesis_id,
+        decision=args.decision,
+        rationale=args.rationale,
+        operational_risks=args.risk,
+        scope_changes=args.scope_change,
+        open_questions=args.open_question,
+    )
+    print(json.dumps({
+        "hypothesis_id": record.hypothesis_id,
+        "step": record.step,
+        "evidence_gaps": record.evidence_gaps,
+        "open_questions": record.open_questions,
+        "operational_risks": record.operational_risks,
+    }, indent=2))
+    return 0
+
+
+def cmd_present(args: argparse.Namespace) -> int:
+    wf = _framework()
+    conclusion = wf.present_for_human_review(
+        hypothesis_id=args.hypothesis_id,
+        conclusion_content=args.content,
+        supported_by=args.supported_by,
+        uncertainty=args.uncertainty,
+    )
+    print(json.dumps({
+        "conclusion_id": conclusion.id,
+        "status": conclusion.status,
+        "note": "Conclusion is PENDING human approval; not autonomously released.",
+    }, indent=2))
+    return 0
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    wf = _framework()
+    conclusion = wf.authority.approve_conclusion(args.conclusion_id, args.operator)
+    print(json.dumps({
+        "conclusion_id": conclusion.id,
+        "status": conclusion.status,
+        "approved_by": conclusion.approved_by,
+        "approved_at": conclusion.approved_at,
+    }, indent=2))
+    return 0
+
+
+def cmd_reject(args: argparse.Namespace) -> int:
+    wf = _framework()
+    conclusion = wf.authority.reject_conclusion(args.conclusion_id, args.operator)
+    print(json.dumps({
+        "conclusion_id": conclusion.id,
+        "status": conclusion.status,
+        "rejected_by": conclusion.approved_by,
+        "rejected_at": conclusion.approved_at,
+    }, indent=2))
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    checker = PrinciplesChecker()
+    review = checker.review(args.text)
+    print(review.summary())
+    return 0 if review.passed else 1
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    wf = _framework()
+    entries = (
+        wf.governance.entries_for_target(args.target)
+        if args.target
+        else wf.governance.entries()
+    )
+    print(json.dumps([e.to_dict() for e in entries], indent=2))
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    wf = _framework()
+    hyp = wf.get_hypothesis(args.hypothesis_id)
+    if hyp is None:
+        print(f"Unknown hypothesis: {args.hypothesis_id}", file=sys.stderr)
+        return 1
+    summary = wf.evidence.summary(args.hypothesis_id)
+    print(json.dumps({
+        "id": hyp.id,
+        "name": hyp.name,
+        "status": hyp.status,
+        "steps_complete": wf.completed_steps(args.hypothesis_id),
+        "evidence": summary,
+    }, indent=2))
+    return 0
+
+
+COMMAND_HANDLERS = {
+    "init": cmd_init,
+    "define": cmd_define,
+    "add-evidence": cmd_add_evidence,
+    "add-finding": cmd_add_finding,
+    "evaluate": cmd_evaluate,
+    "compare": cmd_compare,
+    "document": cmd_document,
+    "present": cmd_present,
+    "approve": cmd_approve,
+    "reject": cmd_reject,
+    "review": cmd_review,
+    "audit": cmd_audit,
+    "status": cmd_status,
+}
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    handler = COMMAND_HANDLERS[args.command]
+    try:
+        return handler(args)
+    except (KeyError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
