@@ -5,10 +5,10 @@
 ### Initial implementation from specification (`spec.json`)
 
 **Created project scaffold**
-- `pyproject.toml` — project metadata, `magent` console entry point, standard-library-only dependencies.
+- `pyproject.toml` — project metadata, `magent` and `magent-web` console entry points, optional `web` extra (Flask).
 - `spec.json` — the governing Axiom Hive Team Dynamic Management Assistant specification (version date December 4, 2026).
 - `README.md` — usage overview and CLI reference.
-- `magent/__init__.py` — public package API and version.
+- `magent/__init__.py` — public package API and version; optional `create_app` export when Flask is installed.
 
 **Created core modules**
 - `magent/models.py` — `Hypothesis`, `HypothesisStatus`.
@@ -18,15 +18,19 @@
 - `magent/workflow.py` — `HypothesisVerificationWorkflow`, `WorkflowStep` (7-step hypothesis verification).
 - `magent/principles.py` — `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity` (constructive-communication principles review).
 - `magent/cli.py` — CLI: `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `audit`, `status`.
+- `magent/web.py` — Flask web app: task submission, workflow operations, human feedback (approve/reject/withdraw), status/audit/principles query endpoints.
 
 **Created tests**
 - `test_principles.py` — unittest suite for principles requirements and compliance assessment.
+
+**Created documentation**
+- `CHANGELOG.md`, `docs/CAPABILITIES.md`, `docs/SAFETY.md`, `docs/SYSTEM_LOG.md`, `docs/AGENT_REQUIREMENTS.md`, `docs/HARDWARE_RESEARCH.md`, `docs/TECHNICAL_DOCUMENTATION.md`.
 
 ### Design-correction pass (2026-12-05)
 
 Strict adherence review identified and corrected three categories of unspecified/introduced details:
 
-1. **Removed invented auto-detection logic** — `principles.py` previously contained hand-written regexes (`DISMISSIVE_PATTERNS`, `ESCALATORY_PATTERNS`, `PERSONAL_ATTACK_PATTERNS`, `EMOTION_AS_EVIDENCE_PATTERNS`) and a broken `passed` flag. The spec defines principles as behavioral requirements with no detection algorithm. Replaced with verbatim requirement statements plus an explicit `assess(compliance, notes)` / `review(text, compliance=None)` mechanism where compliance is determined by the caller, never auto-inferred.
+1. **Removed invented auto-detection logic** — `principles.py` previously contained hand-written regexes and a broken `passed` flag. The spec defines principles as behavioral requirements with no detection algorithm. Replaced with verbatim requirement statements plus an explicit `assess(compliance, notes)` / `review(text, compliance=None)` mechanism where compliance is determined by the caller, never auto-inferred.
 
 2. **Removed no-op authority method** — `authority.py` `assert_non_commander()` performed no check and implied a guarantee it did not provide. Removed.
 
@@ -40,35 +44,13 @@ Aligned code with the latest `spec.json`:
 - Removed `emotional_and_evidentiary_separation` and `non_escalatory_reasoning` (not present in the spec).
 - Rewrote `test_principles.py` to test only spec-backed behavior.
 
-### Documentation pass (2026-12-05)
-- Added `CHANGELOG.md`, `docs/CAPABILITIES.md`, `docs/SAFETY.md`,
-  `docs/SYSTEM_LOG.md`, `docs/AGENT_REQUIREMENTS.md`, and
-  `docs/TECHNICAL_DOCUMENTATION.md`.
-- Updated `README.md` with links to the detailed documentation.
+### Web interface pass (2026-12-05)
 
-### Verification pass (2026-12-05)
-- 8 principles and terminology unittest cases pass.
-- Python sources compile successfully.
-- `magent init` and `magent terms` execute successfully.
+- Added `magent/web.py` — Flask application exposing REST endpoints for task submission (`/tasks/define`, `/tasks/<id>/evidence`, `/tasks/<id>/findings`), workflow operations (`/evaluate`, `/compare`, `/document`, `/present`), human feedback (`/conclusions/<id>/approve|reject|withdraw`), and read endpoints (`/tasks/<id>/status`, `/conclusions/<id>`, `/audit`, `/principles/requirements`, `/principles/review`).
+- Added `flask>=3.0` as an optional `[project.optional-dependencies] web` extra in `pyproject.toml`.
+- Registered `magent-web = "magent.web:create_app"` console script.
+- `__init__.py` optionally exports `create_app` (guarded by try/except so the core package works without Flask).
 
-### Agent requirements expansion (2026-12-05)
-- Expanded `spec.json` with emotional/evidentiary separation, non-escalatory
-  reasoning, multiple-perspective support, ethical outcome assessment, and
-  beginner/educator documentation requirements.
-- Synchronized `magent/principles.py` with the four specification principle
-  groups and added tests that compare the registry directly with `spec.json`.
-- Updated agent requirements, capability, safety, technical, system-log, and
-  README documentation to distinguish behavior requirements from automated
-  enforcement.
-- Ran the focused principles suite after the update: all 10 tests passed.
+### Verification status (environment limitation)
 
-### Documentation accuracy pass (2026-12-05)
-- Expanded the technical documentation to inventory repository source, test,
-  documentation, and generated metadata files; clarified architecture, data
-  flow, process-local state, and subsystem limits.
-- Corrected capability and safety descriptions to distinguish requirements
-  from enforced behavior, including the limits of authority status checks,
-  audit immutability, evidence validation, and automated principle review.
-- Documented control-space and user-space requirements, CLI/API differences,
-  and the lack of state persistence between CLI invocations.
-- Updated README examples and design notes to state these limitations.
+No Python interpreter is installed in this environment (only Microsoft Store stubs). Execution, import, lint, typecheck, and unit tests have not been run. Validate with `pip install -e .` and `pip install magent[web]` once Python 3.9+ is available.

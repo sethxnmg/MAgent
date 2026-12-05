@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MAgent task desk</title>
+  <style>
+    body { font: 1rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 62rem; padding: 1.5rem; color: #17212b; }
+    h1, h2 { line-height: 1.2; }
+    label { display: block; font-weight: 600; margin-top: .8rem; }
+    input, textarea, button { box-sizing: border-box; font: inherit; max-width: 100%; padding: .5rem; }
+    input, textarea { width: 100%; }
+    textarea { min-height: 5rem; }
+    button { cursor: pointer; margin: .3rem .3rem .3rem 0; }
+    .card { border: 1px solid #ccd4dc; border-radius: .4rem; margin: 1rem 0; padding: 1rem; }
+    .notice { background: #fff4d6; padding: .75rem; }
+    .success { color: #176b35; }
+    .error { color: #a01818; }
+    .muted { color: #526170; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>MAgent task desk</h1>
+    <p>Task requests remain pending until an authorized human operator approves them.</p>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <p class="{{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
+  {% endwith %}
+
+  {% if not approval_enabled %}
+    <p class="notice">GO/STOP controls are disabled. Configure <code>MAGENT_APPROVAL_TOKEN</code> to enable operator decisions.</p>
+  {% endif %}
+
+  <main>
+    <section class="card" aria-labelledby="submit-heading">
+      <h2 id="submit-heading">Submit a task request</h2>
+      <form method="post" action="{{ url_for('submit_from_form') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label for="title">Title</label>
+        <input id="title" name="title" maxlength="200" required>
+        <label for="request_text">Request details</label>
+        <textarea id="request_text" name="request_text" maxlength="20000" required></textarea>
+        <label for="requester">Requester</label>
+        <input id="requester" name="requester" maxlength="200" required>
+        <label for="objective">Objective</label>
+        <textarea id="objective" name="objective" maxlength="2000" required></textarea>
+        <label for="scope">Scope and boundaries</label>
+        <textarea id="scope" name="scope" maxlength="2000" required></textarea>
+        <button type="submit">Submit for human review</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="tasks-heading">
+      <h2 id="tasks-heading">Recent task requests</h2>
+      {% if tasks %}
+        {% for task in tasks %}
+          <article class="card">
+            <h3><a href="{{ url_for('task_detail', task_id=task.id) }}">{{ task.title }}</a></h3>
+            <p>{{ task.request_text }}</p>
+            <p class="muted">Status: <strong>{{ task.status }}</strong> | Submitted by {{ task.requester }} | {{ task.created_at }}</p>
+          </article>
+        {% endfor %}
+      {% else %}
+        <p>No task requests have been submitted.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

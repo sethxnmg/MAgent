@@ -17,6 +17,15 @@ from .evidence import (
 )
 from .governance import AuditEntry, AuditTrail
 from .principles import PrinciplesChecker, ReviewSeverity
+from .tasks import (
+    APPROVED,
+    COMPLETED,
+    REJECTED,
+    STOPPED,
+    TASK_STATUSES,
+    TaskStore,
+    default_database_path,
+)
 from .workflow import (
     HypothesisVerificationWorkflow,
     WorkflowStep,
@@ -139,6 +148,52 @@ def build_parser() -> argparse.ArgumentParser:
     p_status = sub.add_parser("status", help="Show workflow status for a hypothesis.")
     add_common(p_status)
     p_status.add_argument("hypothesis_id")
+
+    # Persistent human-controlled task requests and feedback.
+    p_task = sub.add_parser("task", help="Submit and manage agent task requests.")
+    task_sub = p_task.add_subparsers(dest="task_action", required=True)
+
+    def add_task_database(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--db",
+            default=str(default_database_path()),
+            help="SQLite database path (default: MAGENT_DB_PATH or ~/.magent/tasks.sqlite3).",
+        )
+
+    p_task_submit = task_sub.add_parser("submit", help="Submit a task for human approval.")
+    add_task_database(p_task_submit)
+    p_task_submit.add_argument("--title", required=True)
+    p_task_submit.add_argument("--request", dest="request_text", required=True)
+    p_task_submit.add_argument("--requester", required=True)
+    p_task_submit.add_argument("--objective", required=True)
+    p_task_submit.add_argument("--scope", required=True)
+
+    p_task_list = task_sub.add_parser("list", help="List persisted task requests.")
+    add_task_database(p_task_list)
+    p_task_list.add_argument("--status", choices=sorted(TASK_STATUSES))
+    p_task_list.add_argument("--limit", type=int, default=100)
+
+    p_task_show = task_sub.add_parser("show", help="Show task details, feedback, and history.")
+    add_task_database(p_task_show)
+    p_task_show.add_argument("task_id")
+
+    for action, help_text in (
+        ("approve", "Give explicit human GO approval to a pending or stopped task."),
+        ("stop", "Stop an approved task or pause a pending task."),
+        ("reject", "Reject a pending or stopped task."),
+        ("complete", "Mark an approved task complete."),
+    ):
+        p_transition = task_sub.add_parser(action, help=help_text)
+        add_task_database(p_transition)
+        p_transition.add_argument("task_id")
+        p_transition.add_argument("--operator", required=True)
+        p_transition.add_argument("--reason", default="")
+
+    p_task_feedback = task_sub.add_parser("feedback", help="Append feedback to a task.")
+    add_task_database(p_task_feedback)
+    p_task_feedback.add_argument("task_id")
+    p_task_feedback.add_argument("--author", required=True)
+    p_task_feedback.add_argument("--message", required=True)
 
     return parser
 
@@ -339,6 +394,81 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_task_submit(args: argparse.Namespace) -> int:
+    task = TaskStore(args.db).submit(
+        title=args.title,
+        request_text=args.request_text,
+        requester=args.requester,
+        objective=args.objective,
+        scope=args.scope,
+    )
+    print(json.dumps(task.to_dict(), indent=2))
+    return 0
+
+
+def cmd_task_list(args: argparse.Namespace) -> int:
+    tasks = TaskStore(args.db).list(status=args.status, limit=args.limit)
+    print(json.dumps([task.to_dict() for task in tasks], indent=2))
+    return 0
+
+
+def cmd_task_show(args: argparse.Namespace) -> int:
+    task = TaskStore(args.db).get(args.task_id)
+    if task is None:
+        raise KeyError(f"Unknown task id: {args.task_id}")
+    print(json.dumps(task.to_dict(), indent=2))
+    return 0
+
+
+def _cmd_task_transition(args: argparse.Namespace, status: str) -> int:
+    task = TaskStore(args.db).transition(
+        task_id=args.task_id,
+        status=status,
+        actor=args.operator,
+        reason=args.reason,
+    )
+    print(json.dumps(task.to_dict(), indent=2))
+    return 0
+
+
+def cmd_task_approve(args: argparse.Namespace) -> int:
+    return _cmd_task_transition(args, APPROVED)
+
+
+def cmd_task_stop(args: argparse.Namespace) -> int:
+    return _cmd_task_transition(args, STOPPED)
+
+
+def cmd_task_reject(args: argparse.Namespace) -> int:
+    return _cmd_task_transition(args, REJECTED)
+
+
+def cmd_task_complete(args: argparse.Namespace) -> int:
+    return _cmd_task_transition(args, COMPLETED)
+
+
+def cmd_task_feedback(args: argparse.Namespace) -> int:
+    feedback = TaskStore(args.db).add_feedback(
+        task_id=args.task_id,
+        author=args.author,
+        message=args.message,
+    )
+    print(json.dumps(feedback.to_dict(), indent=2))
+    return 0
+
+
+TASK_COMMAND_HANDLERS = {
+    "submit": cmd_task_submit,
+    "list": cmd_task_list,
+    "show": cmd_task_show,
+    "approve": cmd_task_approve,
+    "stop": cmd_task_stop,
+    "reject": cmd_task_reject,
+    "complete": cmd_task_complete,
+    "feedback": cmd_task_feedback,
+}
+
+
 COMMAND_HANDLERS = {
     "init": cmd_init,
     "define": cmd_define,
@@ -360,8 +490,11 @@ COMMAND_HANDLERS = {
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    handler = COMMAND_HANDLERS[args.command]
     try:
+        if args.command == "task":
+            handler = TASK_COMMAND_HANDLERS[args.task_action]
+        else:
+            handler = COMMAND_HANDLERS[args.command]
         return handler(args)
     except (KeyError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

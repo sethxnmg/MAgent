@@ -1,0 +1,100 @@
+# Local Model Hardware Research — MAgent
+
+**Research date:** 2026-12-05  
+**Purpose:** Identify suitable device specifications for running a small local language model to support the MAgent verification framework.
+
+## 1. Key Finding: Memory Is the Binding Constraint
+
+Local LLM feasibility is governed almost entirely by **memory capacity** (whether the model loads) and **memory bandwidth** (how fast tokens generate), not raw compute. The working rule of thumb:
+
+```
+GB needed ≈ params(billions) × bytes-per-param × 1.2 + 2 GB overhead
+```
+
+At Q4 quantization (~0.6 GB per billion parameters):
+- 3B model ≈ 2–4 GB
+- 8B model ≈ 6–7 GB
+- 14B model ≈ 10–11 GB
+- 32B model ≈ 21 GB
+- 70B model ≈ 44 GB
+
+Plus ~2 GB runtime overhead and KV cache (grows with context length).
+
+## 2. Hardware Tiers (Recommended Starting Points)
+
+| Tier | System RAM / Unified Memory | Dedicated GPU VRAM | Realistic model class | Suitable for MAgent use |
+|------|----------------------------|-------------------|----------------------|------------------------|
+| Entry | 8 GB | None (or 8 GB GPU) | 1B–4B Q4 | Classification, rewriting, basic verification tasks |
+| Standard | 16 GB | 8 GB | 7B–9B Q4 | General verification chat, hypothesis documentation |
+| Mid | 32 GB | 12–16 GB | 14B–27B Q4 | Stronger reasoning, multi-document evidence review |
+| Pro | 64 GB+ | 24 GB+ | 32B–70B Q4 | Complex agent workflows, large context |
+
+### Specific GPU/CPU examples (2026)
+
+| GPU | VRAM | Fits (Q4) | Notes |
+|-----|------|-----------|-------|
+| RTX 4060 / 5060 | 8 GB | Qwen3-8B (5.0 GB), Gemma 4 E4B | Entry-level GPU inference |
+| RTX 4070 / 5070 | 12 GB | Qwen3-14B (9 GB) | Mid-range sweet spot |
+| RTX 4090 / 5090 | 24 GB | Qwen3-32B (20 GB), Llama 3.3 70B (43 GB, tight) | Pro tier |
+| Apple M6 Mac mini | 24 GB unified | 14B Q4 comfortably | Unified memory, 153–170 GB/s bandwidth |
+| Apple M5 Max Studio | 36 GB unified | 32B Q4 | High bandwidth (307 GB/s) |
+
+### CPU-only (no GPU)
+
+- Small models (1B–4B) run on CPU with sufficient system RAM
+- Speed is governed by system memory bandwidth (70–90 GB/s typical DDR5 vs ~1,000 GB/s on RTX 4090)
+- Expect slower responses; keep models small (≤8B) and contexts short
+
+## 3. Recommended Model Candidates for MAgent
+
+| Model | Size (Q4) | Min RAM/VRAM | Use case |
+|-------|-----------|-------------|----------|
+| Qwen3 4B | ~2.5 GB | 6 GB RAM | Lightweight hypothesis documentation |
+| Qwen3 8B | ~5 GB | 8 GB RAM / 8 GB VRAM | General verification tasks |
+| Gemma 4 E4B | ~5.2 GB | 8 GB VRAM | Structured evidence/output tasks |
+| Phi-4 Mini | ~2.5 GB | 6 GB RAM | Small-footprint inference |
+
+## 4. Software Stack for Local Inference
+
+| Tool | Role | Notes |
+|------|------|-------|
+| Ollama | Model runner + API | Simple `ollama run <model>`; REST API on localhost:11434 |
+| LM Studio | GUI + local server | Good for non-technical operators |
+| llama.cpp | Low-level inference | Maximum performance, CPU/GPU flexible |
+| vLLM / TGI | Serving | For production API deployment |
+
+## 5. Storage Requirements
+
+- 50 GB free SSD minimum
+- NVMe SSD recommended (room for 43 GB 70B file)
+- Model files stored separately from application code
+
+## 6. Integration with MAgent
+
+A local model would serve as the reasoning backend behind the MAgent verification workflow:
+- CLI (`magent`) or web app (`magent-web`) submits analysis tasks
+- Local model generates candidate conclusions/hypotheses
+- `AuthorityGate` enforces human approval before release
+- `PrinciplesChecker` reviews output for constructive communication
+- `AuditTrail` records all model-influenced decisions
+
+No model is bundled with MAgent; the operator selects and runs a model independently, then integrates via the framework's API/CLI.
+
+---
+
+## 7. Items Not Completed in This Environment
+
+### Item 7a: Download selected model
+**Cannot be performed.** No Python interpreter is installed, no GPU is available, and model files range from ~2.5 GB (small) to 40+ GB (large). Download requires:
+1. A machine meeting at least the "Entry" tier above (8 GB RAM minimum)
+2. Ollama/LM Studio/llama.cpp installed
+3. Sufficient disk storage and network bandwidth
+
+### Item 7b: Define and run training cycles
+**Cannot be performed.** MAgent is an inference-time verification framework, not a model-training system. Training cycles (fine-tuning SFT/DPO/RFT) require:
+1. GPU with sufficient VRAM (typically 16–24 GB+ for small model fine-tuning)
+2. ML framework (PyTorch, transformers, peft/trl)
+3. Curated training datasets
+4. Significant compute time and storage
+
+MAgent's role is **verification of model outputs**, not model training. Training is outside the current project scope.

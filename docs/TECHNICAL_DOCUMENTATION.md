@@ -762,10 +762,45 @@ Spec A–E entries
   -> INFORMATION_OPERATION_ORDER
   -> INFORMATION_TERM_REGISTRY
   -> PrinciplesChecker.term_registry()
-  -> CLI `magent terms`
+  -> CLI `magent terms` or web `GET /principles/requirements`
 ```
 
 F remains unassigned.
+
+### 8.4 Web task-submission and feedback flow
+
+```text
+POST /tasks/define
+  -> create Hypothesis (step 1)
+  -> append audit entry
+  -> return JSON (201)
+
+POST /tasks/<id>/evidence
+  -> create EvidenceItem (step 3)
+  -> add to EvidenceMap
+  -> return JSON (201)
+
+POST /tasks/<id>/present
+  -> create pending ConsequentialConclusion (step 7)
+  -> never set approved status
+  -> return JSON (202)
+
+POST /conclusions/<id>/approve
+  Body: { "operator": "alice" }
+  -> AuthorityGate.approve_conclusion()
+  -> status = approved, approved_by = "alice"
+  -> return JSON (200)
+
+GET /tasks/<id>/status
+  -> return Hypothesis status + EvidenceMap summary (200)
+
+GET /audit
+  -> return AuditTrail.export() (200)
+```
+
+The web app follows the same stateless model as the CLI: each request builds a
+fresh in-memory framework instance, so state does not persist across requests.
+
 
 ## 9. State and persistence model
 
@@ -801,3 +836,94 @@ Not covered by the current implementation:
 The test module contains focused principles/terminology tests only. The project
 does not currently test the CLI's fresh-state limitation, persistence, full
 workflow behavior, operator authentication, or audit immutability.
+
+### 4.9 `magent/web.py` — Web application (optional Flask dependency)
+
+**Purpose:** Lightweight HTTP interface over the same verification framework,
+exposing task submission, workflow operations, and human feedback through REST
+endpoints. Requires `pip install magent[web]` (Flask >= 3.0).
+
+**Application factory:** `create_app()` builds a Flask app. Each request
+constructs a fresh in-memory `HypothesisVerificationWorkflow` (matching the
+CLI's stateless model); state does not persist across requests.
+
+**Dependency injection helper:** `_framework()` constructs
+`AuthorityGate`, `EvidenceMap`, `AuditTrail`, `PrinciplesChecker`, and
+`HypothesisVerificationWorkflow`, then returns the workflow.
+
+**Endpoint reference:**
+
+| Method | Path | Purpose | Workflow step |
+|--------|------|---------|---------------|
+| POST | `/tasks/define` | Submit a new hypothesis alternative | Step 1 |
+| POST | `/tasks/<id>/evidence` | Index evidence for a hypothesis | Step 3 |
+| POST | `/tasks/<id>/findings` | Add a labeled finding separated from source material | Evidence mapping |
+| POST | `/tasks/<id>/evaluate` | Run step 4 (evaluate alternatives) | Step 4 |
+| POST | `/tasks/compare` | Run step 5 (compare hypotheses in parallel) | Step 5 |
+| POST | `/tasks/<id>/document` | Run step 6 (document reasoning) | Step 6 |
+| POST | `/tasks/<id>/present` | Run step 7 (present conclusion for human review) | Step 7 |
+| POST | `/conclusions/<id>/approve` | Human operator approves a pending conclusion | Authority |
+| POST | `/conclusions/<id>/reject` | Human operator rejects a pending conclusion | Authority |
+| POST | `/conclusions/<id>/withdraw` | Human operator withdraws an approved conclusion | Authority |
+| GET | `/tasks/<id>/status` | Query workflow status and evidence summary | Query |
+| GET | `/conclusions/<id>` | Query a conclusion's current state | Query |
+| GET | `/audit` | Export the audit trail (read-only) | Query |
+| GET | `/principles/requirements` | Return verbatim principle requirement statements | Query |
+| POST | `/principles/review` | Review output text against constructive-communication principles | Query |
+
+**Request/response:** All endpoints accept and return JSON. Missing required
+fields return HTTP 400. Invalid state transitions (e.g., approving a non-
+pending conclusion) return HTTP 409. Unknown resources return HTTP 404.
+Successful creates return HTTP 201; successful presents return HTTP 202 (the
+conclusion is pending, not released); successful queries return HTTP 200.
+
+**Human feedback boundary:** Approve/reject/withdraw endpoints require an
+`operator` field in the request body. The web app does not authenticate the
+operator; it records the supplied identifier in the audit trail and
+conclusion metadata. Final release authority remains with the human operator
+and is not autonomously exercised by the web app.
+
+**Console script:** `magent-web = "magent.web:create_app"` runs the Flask
+development server on `127.0.0.1:5000` when invoked directly.
+
+**Stateless model:** Each request builds a fresh framework instance. A
+conclusion created by one request is unavailable to a later approve request
+unless caller-owned objects are shared in the same process via the Python API.
+
+## 10. State and persistence model
+
+The framework uses in-memory Python objects:
+
+- Workflows own hypothesis and record dictionaries.
+- Evidence maps own evidence/finding dictionaries.
+- Authority gates own conclusion dictionaries.
+- Audit trails own entries and version records.
+
+Process boundaries do not persist state. A restart clears all data, and separate
+CLI invocations or web requests do not share workflow state. Durable storage
+would require a repository/database adapter and must preserve existing audit
+and authority rules.
+
+## 11. Verification and known gaps
+
+Verification recorded in `CHANGELOG.md` (not a claim that every subsystem has
+been tested):
+
+- Principles and terminology unittest cases pass after the requirements expansion.
+- The package API exports the terminology constants, checker, and (when Flask
+  is installed) `create_app`.
+
+Not covered by the current implementation:
+
+- Cross-process persistence.
+- Cryptographic audit sealing.
+- Authentication or authorization for operator identity.
+- Validation that conclusion-supported IDs exist in evidence.
+- Automated runtime loading/enforcement of `spec.json`.
+- Full test coverage for CLI, authority, evidence, workflow, governance, and web app.
+- Local model download, training, or inference integration.
+
+The test module contains focused principles/terminology tests only. The project
+does not currently test the CLI's fresh-state limitation, persistence, full
+workflow behavior, operator authentication, audit immutability, or web app
+endpoints.

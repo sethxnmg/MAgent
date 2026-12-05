@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ task.title }} - MAgent</title>
+  <style>
+    body { font: 1rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 62rem; padding: 1.5rem; color: #17212b; }
+    h1, h2 { line-height: 1.2; }
+    label { display: block; font-weight: 600; margin-top: .8rem; }
+    input, textarea, button { box-sizing: border-box; font: inherit; max-width: 100%; padding: .5rem; }
+    input, textarea { width: 100%; }
+    textarea { min-height: 4rem; }
+    button { cursor: pointer; margin: .3rem .3rem .3rem 0; }
+    .card { border: 1px solid #ccd4dc; border-radius: .4rem; margin: 1rem 0; padding: 1rem; }
+    .notice { background: #fff4d6; padding: .75rem; }
+    .success { color: #176b35; }
+    .error { color: #a01818; }
+    .muted { color: #526170; }
+    pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <p><a href="{{ url_for('index') }}">Back to all task requests</a></p>
+  <h1>{{ task.title }}</h1>
+  <p>Status: <strong>{{ task.status }}</strong></p>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <p class="{{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
+  {% endwith %}
+
+  {% if not approval_enabled %}
+    <p class="notice">GO/STOP controls are disabled. Configure <code>MAGENT_APPROVAL_TOKEN</code> to enable operator decisions.</p>
+  {% endif %}
+
+  <section class="card" aria-labelledby="request-heading">
+    <h2 id="request-heading">Request</h2>
+    <p><strong>Requester:</strong> {{ task.requester }}</p>
+    <p><strong>Objective:</strong> {{ task.objective }}</p>
+    <p><strong>Scope:</strong> {{ task.scope }}</p>
+    <h3>Details</h3>
+    <pre>{{ task.request_text }}</pre>
+    <p class="muted">Created {{ task.created_at }} | Updated {{ task.updated_at }}</p>
+    {% if task.last_action_by %}
+      <p class="muted">Last decision by {{ task.last_action_by }} at {{ task.last_action_at }}{% if task.last_action_reason %}: {{ task.last_action_reason }}{% endif %}</p>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="control-heading">
+    <h2 id="control-heading">Human control</h2>
+    <p>These controls record authorization state only; no task executor is connected.</p>
+    {% if task.status in ["pending_approval", "stopped"] %}
+      <form method="post" action="{{ url_for('approve_task_form', task_id=task.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" {% if not approval_enabled %}disabled{% endif %}>Approve (GO)</button>
+      </form>
+      <form method="post" action="{{ url_for('reject_task_form', task_id=task.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label for="reject-reason">Rejection reason</label>
+        <input id="reject-reason" name="reason" maxlength="2000">
+        <button type="submit" {% if not approval_enabled %}disabled{% endif %}>Reject</button>
+      </form>
+    {% endif %}
+    {% if task.status in ["pending_approval", "approved"] %}
+      <form method="post" action="{{ url_for('stop_task_form', task_id=task.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label for="stop-reason">Stop reason</label>
+        <input id="stop-reason" name="reason" maxlength="2000">
+        <button type="submit" {% if not approval_enabled %}disabled{% endif %}>Stop</button>
+      </form>
+    {% endif %}
+    {% if task.status == "approved" %}
+      <form method="post" action="{{ url_for('complete_task_form', task_id=task.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label for="complete-reason">Completion note</label>
+        <input id="complete-reason" name="reason" maxlength="2000">
+        <button type="submit" {% if not approval_enabled %}disabled{% endif %}>Mark complete</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="feedback-heading">
+    <h2 id="feedback-heading">Feedback</h2>
+    <form method="post" action="{{ url_for('feedback_from_form', task_id=task.id) }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label for="feedback-author">Name</label>
+      <input id="feedback-author" name="author" maxlength="200" required>
+      <label for="feedback-message">Feedback or update</label>
+      <textarea id="feedback-message" name="message" maxlength="10000" required></textarea>
+      <button type="submit">Add feedback</button>
+    </form>
+    {% for entry in task.feedback %}
+      <article>
+        <p>{{ entry.message }}</p>
+        <p class="muted">By {{ entry.author }} | {{ entry.created_at }}</p>
+      </article>
+    {% else %}
+      <p>No feedback has been recorded.</p>
+    {% endfor %}
+  </section>
+
+  <section class="card" aria-labelledby="history-heading">
+    <h2 id="history-heading">History</h2>
+    <ol>
+      {% for event in task.events %}
+        <li>{{ event.action }} by {{ event.actor }} | {{ event.created_at }}{% if event.detail.reason %} | {{ event.detail.reason }}{% endif %}</li>
+      {% else %}
+        <li>No events recorded.</li>
+      {% endfor %}
+    </ol>
+  </section>
+</body>
+</html>

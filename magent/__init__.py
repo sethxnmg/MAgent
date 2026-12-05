@@ -28,6 +28,11 @@ from .principles import (
 )
 from .workflow import HypothesisVerificationWorkflow, WorkflowStep
 
+try:  # Optional web dependency (Flask). Core package works without it.
+    from .web import create_app  # noqa: F401
+except ImportError:  # pragma: no cover - Flask not installed
+    create_app = None  # type: ignore[assignment]
+
 __all__ = [
     "AuthorityGate",
     "ConsequentialConclusion",
@@ -50,4 +55,5 @@ __all__ = [
     "ReviewSeverity",
     "HypothesisVerificationWorkflow",
     "WorkflowStep",
+    "create_app",
 ]

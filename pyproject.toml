@@ -14,7 +14,14 @@ keywords = ["verification", "hypothesis", "audit", "team-dynamics", "evidence"]
 
 [project.scripts]
 magent = "magent.cli:main"
+magent-web = "magent.web:main"
+
+[project.optional-dependencies]
+web = ["flask>=3.0", "waitress>=3.0"]
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["magent*"]
+
+[tool.setuptools.package-data]
+magent = ["templates/*.html"]
