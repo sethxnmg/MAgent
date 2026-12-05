@@ -416,6 +416,35 @@ class WorkflowStoreTests(unittest.TestCase):
             "cli-hypothesis", self.requester.id
         )
         self.assertIsNotNone(persisted)
+        research_output = io.StringIO()
+        research_arguments = [
+            "workflow",
+            "research",
+            "--db",
+            str(self.database_path),
+            "--username",
+            self.requester.username,
+            "cli-hypothesis",
+            "--query",
+            "stated outcome",
+            "--repository",
+            "repo-one",
+            "--repository",
+            "repo-two",
+        ]
+        with patch(
+            "magent.cli.getpass.getpass",
+            return_value="Requester-Long-Passphrase-2030",
+        ):
+            with contextlib.redirect_stdout(research_output):
+                result = main(research_arguments)
+        self.assertEqual(result, 0)
+        cli_plan = json.loads(research_output.getvalue())
+        self.assertEqual(len(cli_plan), 10)
+        self.assertEqual(
+            {item["details"]["repository"] for item in cli_plan},
+            {"repo-one", "repo-two"},
+        )
 
 
 if __name__ == "__main__":

@@ -1004,27 +1004,23 @@ The event and feedback tables are append-only through this API, not protected
 against direct database edits. The hash chain detects unaccompanied changes but
 is not an external signature or protection from database owners.
 
-### 9.2 `magent/cli.py` task command group
+### 9.2 `magent/cli.py` command groups
 
 The legacy top-level hypothesis-analysis command handlers remain in-memory.
-Persistent account, task, and workflow command groups share SQLite:
+Persistent account and workflow command groups share SQLite; task operations are
+exposed only through the web app and have no CLI commands:
 
 - `user bootstrap-admin|create|list` manages local accounts.
-- `task submit` requires `--title`, `--request`, `--objective`, and `--scope`;
-  requester identity comes from the authenticated account.
-- `list` accepts optional `--status` and bounded `--limit`.
-- `show <task_id>` returns task details, feedback, and history.
-- `approve`, `stop`, `reject`, and `complete` require an authenticated
-  reviewer/admin and accept an optional `--reason`.
-- `feedback <task_id>` requires `--message`; author attribution comes from the
-  authenticated account.
 - `workflow define|list|show|research|evidence|attest|finding|step|conclusion`
   persists hypothesis analysis and requires authenticated accounts.
+- `audit-verify` checks the persistent audit hash chain.
 - All subcommands accept `--db`; absent that option they use the shared default
   database path.
 
 Handlers prompt for passwords with `getpass`, emit JSON to standard output, and
-report validation errors to standard error with a nonzero exit status.
+report validation errors to standard error with a nonzero exit status. There is
+no `task` command group; task submission, listing, review, and feedback are
+available only through the authenticated web interface.
 
 ### 9.3 `magent/web.py`
 
@@ -1109,9 +1105,10 @@ removes it and its stored task database.
 
 - Legacy top-level hypothesis-analysis commands and their `AuditTrail` are
   in-memory and process-local. Separate legacy invocations do not share state.
-- The persistent workflow and task command groups store records and human
+- The persistent hypothesis workflow and web task desk store records and human
   decisions in the same SQLite database. The web app currently exposes task
-  pages and APIs, not browser workflow management.
+  pages and APIs, not browser workflow management; the CLI has no task
+  commands.
 - The core and task store use the Python standard library. The web extra adds
   Flask and Waitress. Setuptools is required to build/install the package.
 - Local accounts and roles authenticate CLI/web operations. Audit hashes detect

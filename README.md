@@ -231,9 +231,11 @@ The original top-level commands (`define`, `add-evidence`, `evaluate`,
 `compare`, `document`, `present`, `approve`, `reject`, and `status`) remain
 process-local compatibility interfaces. Each command starts with empty
 analysis state. Use `magent workflow` for authenticated, persistent analysis.
-`magent review` records explicit/caller-supplied principle assessments; it does
-not automatically detect violations in text. `magent terms` displays the
-registered A–F terminology; F remains unassigned.
+`magent review` reports that principles remain unassessed; it does not accept a
+compliance mapping on the CLI or automatically detect violations in text.
+`PrinciplesChecker.review()` accepts explicit assessments through the Python
+API. `magent terms` displays the registered A–F terminology; F remains
+unassigned.
 
 ## Audit and limits
 

@@ -218,11 +218,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_wf_show.add_argument("hypothesis_id")
 
     p_wf_research = workflow_sub.add_parser(
-        "research", help="Record research queries and source metadata."
+        "research", help="Plan query angles and record manually supplied source metadata."
     )
     add_workflow_database(p_wf_research)
     p_wf_research.add_argument("hypothesis_id")
-    p_wf_research.add_argument("--query", action="append", required=True)
+    p_wf_research.add_argument(
+        "--query",
+        action="append",
+        required=True,
+        help="Seed query to expand into review angles; no search is performed.",
+    )
     p_wf_research.add_argument(
         "--source-json",
         action="append",
@@ -468,8 +473,8 @@ def cmd_reject(args: argparse.Namespace) -> int:
     print(json.dumps({
         "conclusion_id": conclusion.id,
         "status": conclusion.status,
-        "rejected_by": conclusion.approved_by,
-        "rejected_at": conclusion.approved_at,
+        "rejected_by": conclusion.rejected_by,
+        "rejected_at": conclusion.rejected_at,
     }, indent=2))
     return 0
 
