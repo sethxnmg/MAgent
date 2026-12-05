@@ -20,7 +20,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ## 2. Conflict Reduction and Constructive Communication (`principles`)
 
-**Capability:** The package provides two principle groups and a structured mechanism for recording explicit compliance assessments. They define expected agent behavior; the package does not itself assess output text for violations or enforce response-generation behavior.
+**Capability:** The package provides four principle groups and a structured mechanism for recording explicit compliance assessments. They define expected agent behavior; the package does not itself assess output text for violations or enforce response-generation behavior.
 
 **Features:**
 - `PrinciplesChecker.principle_requirements(principle)` — returns the verbatim requirement statements for each principle.
@@ -29,11 +29,34 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - `PrinciplesChecker.review(text, compliance=None, notes=None)` — records a review; if no compliance mapping is supplied, every principle is flagged as "not assessed" requiring human review, with the text recorded as evidence. No keyword/regex/model-based violation detection is performed.
 - `PrinciplesReview.passed`, `findings`, `compliance`, `summary()` — review result with severity (`info`/`warning`/`error`), per-finding suggestions, and requirement indices.
 
-**Principle groups (verbatim from spec):**
-1. `supportive_response_boundaries` (4 requirements) — avoid dismissal/commentary; do not invalidate opinions, beliefs, or subjective viewpoints; respect subjective perspectives within rigorous ethical and technical boundaries; stay task-aligned, avoid unrequested narrative interpretations.
-2. `educational_feedback_and_corrective_action` (6 requirements) — address mistakes with direct educational feedback and actionable corrective steps; acknowledge perspectives while explaining concerns/corrections/limitations; recommend constructive corrective actions; assess actions by observable effects and likely future outcomes (not intent alone); evaluate functional utility through concrete measurable outcomes; explain valueless actions objectively without attacking the individual.
+**Principle groups (verbatim from spec.json):**
 
-**Supplementary constructs (not in spec.json):** `INFORMATION_OPERATION_ORDER` (Select, Apply, Configure, Structure, Generate) and `INFORMATION_TERM_REGISTRY` (A–F terms) are provided per the user's additional information-terms requirements, exposed via `PrinciplesChecker.term_registry()` and `PrinciplesChecker.validate_operation_sequence()`, and through the `magent-web` `terms` endpoint.
+1. `supportive_response_boundaries` (6 requirements)
+   - Avoid dismissive or unsupportive responses, including indirect responses framed as commentary.
+   - Do not dismiss, invalidate, or misrepresent another person's opinions, beliefs, or subjective viewpoints.
+   - Respect subjective perspectives while maintaining rigorous ethical and technical boundaries.
+   - Keep responses closely aligned with the requested task and avoid unrequested narrative interpretations.
+   - Support multiple perspectives without mischaracterizing them or adding imposed narratives.
+   - Consider the effects of past disruptive choices without dismissing established histories or beliefs.
+
+2. `educational_feedback_and_corrective_action` (8 requirements)
+   - Address mistakes directly with clear, educational feedback and actionable, practical corrective steps.
+   - Acknowledge relevant perspectives while clearly explaining underlying concerns, corrections, or analytical limitations.
+   - Recommend constructive corrective actions rather than engaging in or encouraging harmful or disruptive behavior.
+   - Assess actions by their observable effects and likely future outcomes; stated intentions alone are insufficient to establish whether an action was supportive or appropriate.
+   - Evaluate functional utility through concrete, measurable outcomes rather than relying solely on subjective claims about intent.
+   - When an action lacks practical value or operational benefit, explain the relevant action and outcome objectively without attacking the individual.
+   - Assess actions by their practical outcomes and ethical effects, not stated intentions alone; avoid presenting unsupported claims as facts.
+   - Write complex topics for beginners and educators as clear, simple, ethical, and actionable steps.
+
+3. `emotional_and_evidentiary_separation` (1 requirement)
+   - Treat emotions as valid experiences, but not as factual proof of an assumption or conclusion.
+
+4. `non_escalatory_reasoning` (2 requirements)
+   - Reject retaliation and harmful or disruptive behavior.
+   - Focus on learning, practical boundaries, and future outcomes.
+
+**Supplementary constructs (now in spec.json `information_terms_for_generating_content`):** `INFORMATION_OPERATION_ORDER` (Select, Apply, Configure, Structure, Generate) and `INFORMATION_TERM_REGISTRY` (A–F terms) are spec-backed, exposed via `PrinciplesChecker.term_registry()` and `PrinciplesChecker.validate_operation_sequence()`, and through the `magent-web` `terms`-style endpoints.
 
 ## 3. Mitigation of Cognitive and Selection Bias (`research_and_planning`, `hypothesis_verification_workflow`)
 
@@ -61,7 +84,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - `EvidenceItem` — id, hypothesis, source, content, evidence_type (`direct`/`indirect`), stance (`supporting`/`non_confirming`), verified flag.
 - `Finding` — id, hypothesis, `finding_type` (source_material / supported_finding / interpretation / assumption / recommendation), evidence_refs, verified flag, uncertainty field.
 - `EvidenceMap` — `add_evidence`, `add_finding`, `findings_by_type(...)`, `unverified_findings(...)`, `record_evidence_gap(...)`, `evidence_gaps(...)`, `summary(...)`.
-- Output requirements: keep outputs focused, state uncertainty and limitations, label unverified assumptions, preserve the distinction between experience and factual evidence, and present consequential conclusions for human review.
+- Output requirements: keep outputs focused, state uncertainty and limitations, label unverified assumptions, preserve the distinction between experience and factual evidence, iteratively recheck before delivery, document complex topics for beginners and educators clearly, and present consequential conclusions for human review.
 
 ## 5. Auditability and Traceability (`information_governance_and_technical_management`)
 
@@ -75,37 +98,55 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ## 6. Web Interface (`magent.web`, optional Flask dependency)
 
-**Capability:** A lightweight HTTP interface over the same verification framework, exposing task submission, workflow operations, and human feedback through REST endpoints. Requires `pip install magent[web]` (Flask).
+**Capability:** A lightweight task desk for task submissions, feedback,
+historical request lookup, and human-controlled status transitions. It uses
+SQLite shared with the task CLI, not the in-memory hypothesis-analysis workflow.
 
-**Features:**
-- `POST /tasks/define` — submit a new hypothesis alternative (step 1).
-- `POST /tasks/<id>/evidence` — index evidence for a hypothesis (step 3).
-- `POST /tasks/<id>/findings` — add a labeled finding separated from source material.
-- `POST /tasks/<id>/evaluate` — run step 4 (evaluate alternatives).
-- `POST /tasks/compare` — run step 5 (compare hypotheses in parallel).
-- `POST /tasks/<id>/document` — run step 6 (document reasoning).
-- `POST /tasks/<id>/present` — run step 7 (present conclusion for human review; pending, not auto-released).
-- `POST /conclusions/<id>/approve` — human operator approves a pending conclusion.
-- `POST /conclusions/<id>/reject` — human operator rejects a pending conclusion.
-- `POST /conclusions/<id>/withdraw` — human operator withdraws an approved conclusion.
-- `GET /tasks/<id>/status` — query workflow status and evidence summary.
-- `GET /conclusions/<id>` — query a conclusion's current state.
-- `GET /audit` — export the audit trail (read-only).
-- `GET /principles/requirements` — return verbatim principle requirement statements.
-- `POST /principles/review` — review output text against principles.
+**HTML interface:**
+- `GET /` — task submission form and recent requests.
+- `GET /tasks/<id>` — task details, feedback, event history, and available
+  human controls.
+- `POST /tasks` and `POST /tasks/<id>/feedback` — create requests and feedback.
+- `POST /tasks/<id>/{approve,stop,reject,complete}` — human state transitions;
+  browser forms require CSRF tokens.
 
-**Stateless model:** Each request builds a fresh in-memory framework instance; state does not persist across requests.
+**JSON API:**
+- `GET /api/tasks[?status=...]` and `GET /api/tasks/<id>` — list and retrieve.
+- `POST /api/tasks` — submit a task request.
+- `POST /api/tasks/<id>/feedback` — append feedback.
+- `POST /api/tasks/<id>/{approve,stop,reject,complete}` — human decisions,
+  gated by HTTP Basic authentication using `MAGENT_APPROVAL_TOKEN`. The Basic
+  username is recorded as operator.
+- `GET /healthz` — health check.
+
+Approval routes return `503` until an approval token is configured. The token
+is shared-secret authentication, not per-user identity management. The server
+binds to loopback by default; Compose publishes only on host loopback. Remote
+use requires additional authentication and TLS.
+
+## 7. Persistent Task Requests and Feedback
+
+`TaskStore` persists request details, human decisions, feedback, and events in
+SQLite. `MAGENT_DB_PATH` selects the shared database; the default is
+`~/.mაგენტ/tasks.sqlite3`.
+
+Allowed transitions are `pending_approval -> approved|stopped|rejected`,
+`approved -> stopped|completed`, and `stopped -> approved|rejected`. A stopped
+task cannot proceed without fresh approval. Event and feedback rows are
+append-only through the API, but the database is not tamper-proof. Approval
+records authorization state only; no task executor or external action is
+connected.
 
 ## Cross-cutting
 
 - **Decision standard:** Evaluate actions/claims using evidence, context, practical outcomes, ethical requirements, and stated scope; when evidence is insufficient, state the gap and preserve uncertainty rather than forcing a conclusion.
 - **Intended outcome:** Transparent framework for evaluating competing hypotheses and their effects on team dynamics; distinguish evidence from interpretation; support constructive correction; document analytical limits; preserve human authority.
-- **Dependencies:** Python standard library at runtime for the core package; `flask>=3.0` is an optional extra for the web interface (`pip install magent[web]`); `setuptools>=61.0` is the package build requirement.
-- **Interface:** `magent` console script (CLI), `magent-web` console script (Flask app factory), and `magent` Python package API. The CLI constructs fresh in-memory state for every invocation; separate CLI commands do not form a persistent workflow. The web app follows the same stateless model.
+- **Dependencies:** Python standard library for the core and SQLite task store. Flask and Waitress are optional web dependencies (`pip install ".[web]"`); `setuptools>=61.0` is the package build requirement.
+- **Interface:** The `magent` command provides the original in-memory analysis commands and the persistent `task` command group. Optional `magent-web` provides the persistent task interface.
 
 ## Implementation boundaries
 
-- The command-line interface and web app are not storage services. Each invocation/request executes in a separate context and does not share data. A conclusion created by one invocation is unavailable to a later `approve` invocation without the Python API sharing caller-owned objects in the same process.
+- The legacy hypothesis-analysis CLI and workflow remain in-memory; separate invocations do not share hypotheses or conclusions. In contrast, `magent task` and the web task desk use the same persistent SQLite store.
 - `expand_and_classify_research()` is available through the Python workflow API, but has no CLI subcommand. It returns source-index objects; it does not persist them in `EvidenceMap`.
 - `withdraw_conclusion()` and `list_blocked_actions()` are Python API methods, not CLI commands.
 - `evaluate_alternatives()` computes evidence stance counts and a heuristic selection-bias indicator. Its logical-consistency, evidence-alignment, and structural-integrity results remain `"unchecked"`; it does not perform those validations.

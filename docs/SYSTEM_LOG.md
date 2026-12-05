@@ -14,6 +14,7 @@ The repository-level chronology is maintained in [`CHANGELOG.md`](../CHANGELOG.m
 4. **2026-12-05 — Documentation pass:** added capability, safety, system-log, agent-requirements, and technical-documentation files and linked them from the README.
 5. **2026-12-05 — Documentation accuracy pass:** clarified in-memory CLI behavior, non-enforced safeguards, interface differences, and control/user-space boundaries in the README and detailed documentation.
 6. **2026-12-05 — Agent requirements expansion:** added the requested emotional/evidentiary and non-escalation principles, multiple-perspective and educator-oriented requirements to `spec.json`, the structured principles registry, tests, and supporting documentation.
+7. **2026-12-05 — Persistent task workflow:** added a SQLite task store, persistent task CLI commands, HTML task desk and JSON API, operator-gated decisions, feedback/event history, task-store and web integration tests, and a single-container Docker Compose runtime.
 
 This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred.
 
@@ -34,6 +35,13 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent/principles.py` | `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity` | Explicit review against four constructive-communication principle groups |
 | `magent/cli.py` | `main()`, command handlers | Command-line interface |
 | `test_principles.py` | `PrinciplesTests` | Unit tests for principles |
+| `magent/tasks.py` | `TaskStore`, request/feedback/event records | SQLite-backed persistent task workflow and human state transitions |
+| `mაგენტ/web.py` | `create_app()`, `main()` | HTML task desk, JSON API, CSRF protection, operator-token checks |
+| `mაგენტ/templates/index.html` | Task form and request list | Browser task submissions and recent request overview |
+| `mაგენტ/templates/task_detail.html` | Request, control, feedback, and history views | Human decisions and task record details |
+| `test_tasks.py` | `TaskStoreTests` | SQLite lifecycle and CLI persistence tests |
+| `test_task_web.py` | `TaskWebTests` | Web persistence, API, authentication, and CSRF tests |
+| `Dockerfile`, `compose.yaml` | Single application container and named SQLite volume | Local container runtime |
 
 ### Control-flow record (design-time)
 
@@ -47,6 +55,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 8. **Human approval/reject/withdraw (control + user boundary)** — `approve_conclusion`, `reject_conclusion`, `withdraw_conclusion` change in-memory status and set operator/timestamp fields. The methods do not authenticate the operator or append their own audit entries. Status validation is not an external release-control mechanism.
 9. **Audit export (control)** — `AuditTrail.export()`, `entries_for_target()`, and `entries_by_action()` return entries held by that process. Entries are append-style by API convention, not immutable; fields and nested data can be mutated directly.
 10. **Principles review (control + user boundary)** — `PrinciplesChecker.assess(compliance)` / `review(text, compliance=None)` records caller-supplied compliance determinations; no text auto-detection occurs. With no compliance mapping, principles are flagged as unassessed.
+11. **Task request lifecycle (control + user boundary)** — `TaskStore.submit()` persists a request as `pending_approval`; `transition()` validates human-supplied approve/stop/reject/complete decisions and appends an event in the same SQLite transaction; `add_feedback()` appends attributed feedback and an event. A stopped request requires explicit reapproval. No executor is connected.
 
 ### Control-space requirements
 
@@ -54,7 +63,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 - **Evidence discipline:** distinguish source material, supported findings, interpretations, assumptions, and recommendations; carry source metadata and uncertainty where callers provide them.
 - **Communication and non-escalation:** acknowledge emotion as a valid experience without treating it alone as proof; support multiple perspectives without imposed narratives; reject retaliation and focus on ethical, practical outcomes. These are agent behavior requirements, not automatic package checks.
 - **Bias checks:** seek supporting and non-confirming evidence and compare alternatives using shared criteria. Current evaluation reports counts and a selection-bias heuristic; other listed checks and comparison scores are not automatically evaluated.
-- **Audit and change history:** use the audit/version APIs where traceability is needed. Their current storage is process-local, mutable, and not cryptographically protected.
+- **Analysis audit and change history:** use the audit/version APIs where traceability is needed. These records remain process-local, mutable, and not cryptographically protected. Task events are persisted separately in SQLite but can be changed by a database administrator.
 - **Specification boundary:** `--spec` is informational; runtime code does not load or enforce the JSON requirements file.
 - **Output discipline:** keep work in the stated scope and disclose uncertainty. This is an agent/operator requirement, not an automatic output validator.
 
@@ -86,8 +95,29 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent terms` | Show the registered information terms | Read-only output of A–F terminology registry |
 | `magent audit [target]` | Show audit trail | Read-only export of `AuditTrail` entries |
 | `magent status <hyp>` | Show hypothesis status and evidence summary | Read-only view of `Hypothesis` + `EvidenceMap.summary()` |
+| `magent task submit|list|show|approve|stop|reject|complete|feedback` | Persist and manage task requests | SQLite state shared with the web app; explicit operator decisions; no task executor |
 
-**State limitation:** `_framework()` creates fresh workflow, authority, evidence, and audit objects for every CLI command. Invocations do not share hypotheses, conclusions, or audit entries. For example, a later `magent approve` cannot approve a conclusion created by a previous `magent present`; it reports an unknown conclusion. `audit` and `status` cannot retrieve state created by previous invocations. There is no CLI persistence backend.
+### Web interface user-space commands (`magent-web`, requires Flask)
+
+| Endpoint | Method | Purpose | Human decision boundary |
+|----------|--------|---------|------------------------|
+| `POST /tasks/define` | Submit a new hypothesis alternative | Step 1 | None |
+| `POST /tasks/<id>/evidence` | Index evidence for a hypothesis | Step 3 | None |
+| `POST /tasks/<id>/findings` | Add a labeled finding | Evidence mapping | None |
+| `POST /tasks/<id>/evaluate` | Evaluate alternatives | Step 4 | None |
+| `POST /tasks/compare` | Compare hypotheses in parallel | Step 5 | None |
+| `POST /tasks/<id>/document` | Document reasoning | Step 6 | None |
+| `POST /tasks/<id>/present` | Present conclusion for human review | Step 7 | Conclusion is `pending`, not auto-released |
+| `POST /conclusions/<id>/approve` | Human operator approves | Authority | Requires `operator` in body |
+| `POST /conclusions/<id>/reject` | Human operator rejects | Authority | Requires `operator` in body |
+| `POST /conclusions/<id>/withdraw` | Human operator withdraws | Authority | Requires `operator` in body |
+| `GET /tasks/<id>/status` | Query status + evidence summary | Read-only | None |
+| `GET /conclusions/<id>` | Query conclusion state | Read-only | None |
+| `GET /audit` | Export audit trail | Read-only | None |
+| `GET /principles/requirements` | Return principle requirements | Read-only | None |
+| `POST /principles/review` | Review text against principles | Query | Compliance mapping required for assessment |
+
+**State limitation:** `_framework()` creates fresh workflow, authority, evidence, and audit objects for every CLI command and every web request. Invocations/requests do not share hypotheses, conclusions, or audit entries. For example, a later `magent approve` cannot approve a conclusion created by a previous `magent present`; it reports an unknown conclusion. `audit` and `status` cannot retrieve state created by previous invocations. There is no CLI or web persistence backend.
 
 ### User-space requirements
 
@@ -139,9 +169,10 @@ The Python API can share state while caller-owned objects remain in the same pro
 
 ### Human-operator responsibilities (user space)
 - Provide compliance determinations for principles review (`assess(compliance=...)`); a text-only review does not determine compliance.
-- Approve, reject, or withdraw consequential conclusions (`approve_conclusion` / `reject_conclusion` / `withdraw_conclusion`).
+- Approve, reject, or withdraw consequential conclusions (`approve_conclusion` / `reject_conclusion` / `withdraw_conclusion`), via CLI or web endpoints.
 - Supply evidence gaps, limitations, and uncertainty fields when data is incomplete; the implementation does not infer them.
 - Define hypothesis boundaries, objective, and scope within project objectives.
+- Use `operator` identification in web approve/reject/withdraw requests; the operator string is caller-supplied and is not an authenticated identity.
 
 ---
 

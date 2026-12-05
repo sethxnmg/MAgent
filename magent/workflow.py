@@ -138,6 +138,7 @@ class HypothesisVerificationWorkflow:
     ) -> List[SourceIndex]:
         """Formulate queries, identify sources, classify for technical accuracy."""
         hyp = self._require(hypothesis_id)
+        self._require_previous_step(hypothesis_id, WorkflowStep.EXPAND_AND_CLASSIFY_RESEARCH)
         hyp.status = HypothesisStatus.RESEARCHING
         hyp.touch()
         indexed: List[SourceIndex] = []
@@ -172,6 +173,7 @@ class HypothesisVerificationWorkflow:
         """Record source provenance, method, relevance, timestamp, limitations;
         map supporting and non-confirming evidence (counteracts confirmation bias)."""
         hyp = self._require(hypothesis_id)
+        self._require_previous_step(hypothesis_id, WorkflowStep.INDEX_EVIDENCE)
         hyp.status = HypothesisStatus.INDEXED
         hyp.touch()
         created: List[EvidenceItem] = []
@@ -218,6 +220,8 @@ class HypothesisVerificationWorkflow:
         counterarguments, potential selection bias, structural integrity."""
         results: Dict[str, Dict[str, Any]] = {}
         for hid in hypothesis_ids:
+            self._require(hid)
+            self._require_previous_step(hid, WorkflowStep.EVALUATE_ALTERNATIVES)
             hyp = self._require(hid)
             hyp.status = HypothesisStatus.EVALUATED
             hyp.touch()
@@ -278,6 +282,8 @@ class HypothesisVerificationWorkflow:
             "conclusion": None,
         }
         for hid in hypothesis_ids:
+            self._require(hid)
+            self._require_previous_step(hid, WorkflowStep.COMPARE_IN_PARALLEL)
             hyp = self._require(hid)
             summary = self.evidence.summary(hid)
             comparison["hypotheses"][hid] = {
@@ -320,6 +326,7 @@ class HypothesisVerificationWorkflow:
         """Record decisions, rationale, verification checks, operational risks,
         scope changes, evidence gaps, and open questions."""
         hyp = self._require(hypothesis_id)
+        self._require_previous_step(hypothesis_id, WorkflowStep.DOCUMENT_REASONING)
         hyp.status = HypothesisStatus.DOCUMENTED
         hyp.touch()
         gaps = self.evidence.evidence_gaps(hypothesis_id)
@@ -365,6 +372,7 @@ class HypothesisVerificationWorkflow:
         """Communicate supported findings, limitations, unresolved alternatives
         for human review and approval. Does NOT autonomously release."""
         hyp = self._require(hypothesis_id)
+        self._require_previous_step(hypothesis_id, WorkflowStep.PRESENT_FOR_HUMAN_REVIEW)
         hyp.status = HypothesisStatus.REVIEWING
         hyp.touch()
         conclusion_id = f"conclusion-{hypothesis_id}"
@@ -398,6 +406,20 @@ class HypothesisVerificationWorkflow:
         if hyp is None:
             raise KeyError(f"Unknown hypothesis id: {hypothesis_id}")
         return hyp
+
+    def _require_previous_step(self, hypothesis_id: str, step: int) -> None:
+        """Enforce that workflow steps are completed in order.
+
+        A hypothesis may only enter step N after step N-1 is complete.
+        Step 1 has no prerequisite.
+        """
+        if step <= 1:
+            return
+        if not self.is_step_complete(hypothesis_id, step - 1):
+            raise ValueError(
+                f"Step {step - 1} must be complete before step {step} for "
+                f"hypothesis {hypothesis_id}"
+            )
 
     def completed_steps(self, hypothesis_id: str) -> List[int]:
         return sorted(self._step_completed.get(hypothesis_id, []))

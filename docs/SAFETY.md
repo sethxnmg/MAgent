@@ -41,28 +41,39 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - **Requirement:** Reject retaliation and harmful or disruptive behavior. Explain concerns through practical outcomes and ethical effects, not stated intentions alone, and focus on learning, practical boundaries, and future outcomes.
 - **Effect and limit:** These are behavioral requirements, not executable safety controls in the current package. Human review remains necessary.
 
+### S10. Persistent task approval boundary
+- **Mechanism:** New requests begin at `pending_approval`. SQLite transactions enforce the documented status transitions and write the status change and event together. Web approval routes require a configured shared token and record the Basic-auth username; browser forms require CSRF tokens.
+- **Effect and limit:** Approval changes stored workflow state only. There is no executor connected to approvals, so the app does not carry out the submitted action. The shared token is not per-user identity management, the CLI trusts its local operator input, and database owners can edit or delete the file directly. SQLite history is not cryptographically immutable.
+- **Deployment boundary:** The web server binds to loopback by default and Compose publishes only on host loopback. Do not expose it on an untrusted network without TLS, stronger identity/access management, and operational review.
+
 ## Supporting designs
 
-### D1. Standard-library-only implementation
-- No third-party runtime dependencies; package metadata requires Python 3.9+ and setuptools for building. This reduces runtime dependency exposure but does not remove build-tool or Python supply-chain considerations.
+### D1. Standard-library core and optional web dependencies
+- The analysis framework and SQLite task store use the Python standard library. The web interface adds optional Flask and Waitress dependencies. Package metadata requires Python 3.9+ and setuptools for building. This limits the core dependency set but does not remove build-tool or Python supply-chain considerations.
 
 ### D2. Structured data models
 - Data structures such as `Hypothesis`, `EvidenceItem`, `Finding`, `SourceIndex`, `ConsequentialConclusion`, `AuditEntry`, and `VersionedRecord` organize records. Only some types provide `to_dict()`; this is not a uniform serialization contract.
 
-### D3. Separate CLI and Python interfaces
-- The `magent` CLI exposes a subset of package functions. Some operations, including research expansion, conclusion withdrawal, and blocked-action listing, are Python-only.
-- Each CLI invocation creates new in-memory objects. The CLI has no persistence, so stateful operations cannot be chained across invocations as currently implemented.
+### D3. Separate analysis and task interfaces
+- The original hypothesis-analysis CLI uses process-local state; separate invocations do not share hypotheses or conclusions. Some operations, including research expansion and conclusion withdrawal, remain Python-only.
+- The task CLI group and web app use a shared SQLite task store. This persists task requests and feedback, but does not persist the separate hypothesis-analysis workflow.
 
 ### D4. Test coverage
-- `test_principles.py` covers all four registered principle groups, consistency with `spec.json`, explicit compliance assessment, and unknown-principle handling. These tests do not automatically enforce the requirements in generated responses.
+- `test_principles.py` covers all four registered principle groups, consistency with `spec.json`, explicit compliance assessment, and unknown-principle handling.
+- `test_tasks.py` covers SQLite persistence, state transitions, feedback/event recording, validation, and CLI use.
+- `test_task_web.py` covers the JSON API, approval authentication, persistence across app instances, disabled approval controls, and browser-form CSRF protection.
+- These tests do not automatically enforce agent behavior in generated responses or prove the database tamper-proof.
 
 ### D5. Documentation and change traceability
-- `CHANGELOG.md` records repository-level changes; the documentation files describe requirements, capabilities, safety boundaries, technical structure, and system-log boundaries. Runtime records are separate and currently in-memory.
+- `CHANGELOG.md` records repository-level changes; the documentation files describe requirements, capabilities, safety boundaries, technical structure, and system-log boundaries. Task request events persist in SQLite; the separate hypothesis-analysis audit trail remains in-memory.
 
 ### D6. Verification claims
 - Verification statements should identify their source and scope (for example, test results recorded in `CHANGELOG.md` versus checks run for a particular documentation update). Do not imply that the package's complete behavior is covered by its current test suite.
 
-## What is NOT implemented (spec does not require it)
+## What is NOT implemented in this release
 - Automated text scanning / keyword / regex violation detection.
-- Any database, network, or external service integration.
+- An executor for approved task requests or any external action integration.
+- Per-user web accounts, roles, or durable operator identity verification.
+- Remote-safe deployment features such as TLS termination, rate limiting, or account lockout.
+- Cloud database or external service integration.
 - Role-swapping or commander-mode functionality (explicitly prohibited by `agent_role_and_authority`).

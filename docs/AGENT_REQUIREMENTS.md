@@ -157,17 +157,27 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - Preserve prior records and make state limitations visible. The current in-memory implementation must not be represented as durable or tamper-proof.
 
 ### 11.2 User space
-
 - Users/operators provide a scoped objective, hypothesis alternatives, evidence and its provenance, findings, uncertainty, and any explicit principle compliance determination.
 - Users/operators inspect evidence summaries, pending checks, and gaps before relying on output.
-- Only a human operator should decide approval, rejection, or withdrawal. The current operator field is descriptive input and does not verify identity.
-- The CLI is currently stateless between invocations. Users needing a multi-step workflow must use shared Python API objects in one process or provide an external persistence layer; the latter is not included in this repository.
+- Only a human operator should decide approval, rejection, stop, or completion. CLI operator names are descriptive input; web decisions require the configured shared token and record the Basic-auth username.
+- Task users provide a title, request, requester, objective, and scope; they may append feedback and inspect persisted event history.
+- The original hypothesis-analysis CLI is stateless between invocations. The separate task CLI and web app persist task records in SQLite.
 
 ## 12. Interface requirements
 
 **Current CLI (`magent` console script):**
-- `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`.
-- CLI commands do not persist or share state between invocations. `approve`, `audit`, and `status` cannot operate on objects created in a prior invocation.
+- Analysis commands: `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`. These retain the existing process-local behavior.
+- Persistent task commands: `task submit|list|show|approve|stop|reject|complete|feedback`. They share the SQLite task database with the web app.
+- The legacy analysis commands do not persist hypothesis state between invocations. Task records, decisions, feedback, and events do persist.
+
+**Persistent task request requirements:**
+- A submission records a non-empty title, request text, requester, objective, and scope and begins in `pending_approval`.
+- Only a valid human decision can move a task to `approved`; every decision records the supplied operator label, timestamp, reason, and event.
+- `stop` must prevent further progression until a human explicitly reapproves the stopped request. Rejected and completed tasks are terminal.
+- Feedback is attributed and appended to the request history.
+- Browser approval controls require a configured shared token and CSRF protection for form posts. The local web app binds to loopback by default.
+- Approval is a recorded authorization state only. The system does not execute requests or trigger external side effects.
+- The SQLite event history is durable for the configured database path but is not tamper-proof or cryptographically immutable. CLI operator labels are not authenticated; web token authentication is shared-secret access rather than per-user identity management.
 
 **Current Python API (exported from package unless stated otherwise):**
 - `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`, `INFORMATION_OPERATION_ORDER`, `INFORMATION_TERM_REGISTRY`.
@@ -195,7 +205,8 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 
 - Automated text scanning, keyword lists, or regex-based violation detection (the spec defines none).
 - Invented A–F mappings, A–F terms, or a sixth operation not present in the supplied specification.
-- Database, network, or external service integration.
+- Autonomous execution of approved tasks or external side effects.
+- Cloud database and external service integration. Local SQLite persistence is included for task requests.
 - Any behavior that assumes commander-level authority, impersonates a commander, permits role swapping, or releases consequential decisions autonomously.
 
 ## 15. Acceptance criteria

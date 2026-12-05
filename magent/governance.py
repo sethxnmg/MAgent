@@ -114,13 +114,20 @@ class AuditTrail:
         return rec.history() if rec else []
 
     def entries(self) -> List[AuditEntry]:
-        return list(self._entries)
+        return [AuditEntry(
+            action=e.action,
+            actor=e.actor,
+            target=e.target,
+            detail=dict(e.detail),
+            timestamp=e.timestamp,
+            entry_id=e.entry_id,
+        ) for e in self._entries]
 
     def entries_for_target(self, target: str) -> List[AuditEntry]:
-        return [e for e in self._entries if e.target == target]
+        return [e for e in self.entries() if e.target == target]
 
     def entries_by_action(self, action: str) -> List[AuditEntry]:
-        return [e for e in self._entries if e.action == action]
+        return [e for e in self.entries() if e.action == action]
 
     def export(self) -> List[Dict[str, Any]]:
         return [e.to_dict() for e in self._entries]

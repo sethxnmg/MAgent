@@ -10,6 +10,7 @@ from .authority import AuthorityGate, ConsequentialConclusion
 from .evidence import (
     EvidenceItem,
     EvidenceMap,
+    EvidenceMapError,
     Finding,
     FindingType,
     SourceIndex,

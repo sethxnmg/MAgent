@@ -45,18 +45,19 @@ mechanisms:
 pip install .
 ```
 
-Or in editable mode:
+The persistent task web app uses the optional Flask and Waitress dependencies:
 
 ```bash
-pip install -e .
+pip install ".[web]"
 ```
 
 ## CLI usage
 
-The commands below show available command forms; they are not a persistent
-multi-command session. Each CLI invocation starts with empty in-memory state,
-so `approve`, `audit`, and `status` cannot access objects created by earlier
-commands. Use the Python API example for a stateful in-process workflow.
+The hypothesis-analysis commands below are not a persistent multi-command
+session. Each invocation starts with empty in-memory analysis state, so those
+commands cannot share hypotheses or conclusions. The separate `magent task`
+command group is SQLite-backed and persists task requests, decisions, feedback,
+and event history between invocations.
 
 ```bash
 magent init
@@ -72,6 +73,75 @@ magent review "text to be assessed by a human against the principles"
 magent audit [target]
 magent status H1
 ```
+
+### Persistent task requests and feedback
+
+Every request starts as `pending_approval`. GO, STOP, reject, and completion
+decisions are recorded with an operator name and optional reason. A stopped
+task cannot be completed directly; it must receive a fresh explicit approval.
+Approval records authorization only: this release contains no task executor.
+
+```powershell
+magent task submit --title "Review sources" --request "Compare these sources" --requester "educator" --objective "Prepare a source review" --scope "No external actions"
+magent task list
+mაგენტ task show <task-id>
+mაგენტ task approve <task-id> --operator "reviewer" --reason "Reviewed request"
+mაგენტ task stop <task-id> --operator "reviewer" --reason "Pause for clarification"
+mაგენტ task feedback <task-id> --author "educator" --message "Please include limitations"
+```
+
+`magent task reject` and `magent task complete` use the same
+`--operator`/`--reason` pattern. The default database is
+`~/.mაგენტ/tasks.sqlite3`; set `MAGENT_DB_PATH` or supply `--db` to choose another
+SQLite file. `mაგენტ task list --status pending_approval` filters by status.
+CLI operator names are descriptive input, not authenticated identities; run the
+CLI only as a trusted local user.
+
+### Web app
+
+Set a private approval token before launching the optional web server. The
+server binds to loopback by default:
+
+```powershell
+$env:MAGENT_APPROVAL_TOKEN = "replace-with-a-long-random-secret"
+mაგენტ-web
+```
+
+Open `http://127.0.0.1:8000`. The UI supports submissions, task details,
+feedback, and human decisions. Decision controls require HTTP Basic
+authentication: use the operator's name as the username and the configured
+approval token as the password. Without a token, GO/STOP/reject/complete
+controls are disabled and their endpoints return `503`.
+
+The JSON API provides `GET /api/tasks`, `POST /api/tasks`,
+`GET /api/tasks/<id>`, `POST /api/tasks/<id>/feedback`, and
+`POST /api/tasks/<id>/{approve,stop,reject,complete}`. Submission JSON fields
+are `title`, `request_text`, `requester`, `objective`, and `scope`; feedback
+fields are `author` and `message`. Decision requests require JSON and Basic
+authentication. Browser forms use CSRF tokens.
+
+The web app stores requests in the same SQLite database as the CLI task
+commands. The HTTP operator token is shared-token authentication, not
+per-user account management. Keep the listener local; a remote deployment
+needs TLS, authenticated user management, and operational review before use.
+
+### Single-container runtime
+
+Docker Compose runs one application container with a named volume for SQLite.
+The host port is bound to `127.0.0.1` only. In PowerShell:
+
+```powershell
+$env:MAGENT_APPROVAL_TOKEN = "replace-with-a-long-random-secret"
+docker compose up --build -d
+docker compose ps
+docker compose logs -f magent
+```
+
+The named `mაგენტ_data` volume survives `docker compose down`; avoid
+`docker compose down -v` unless you intend to delete the persisted task database.
+The container uses a non-root user, read-only root filesystem, dropped Linux
+capabilities, and `no-new-privileges`. Set `MAGENT_APPROVAL_TOKEN` before
+starting Compose because Compose requires it.
 
 `magent review` accepts no compliance mapping; it reports the principles as
 unassessed and exits with status 1. It does not detect violations in the text.
@@ -118,7 +188,8 @@ authority.approve_conclusion("conclusion-H1", "operator")
 
 ## Design notes
 
-* Standard library only — no third-party dependencies.
+* The hypothesis-analysis framework and SQLite task store use the Python
+  standard library. The web app is optional and uses Flask/Waitress.
 * Audit and version records are held in memory. Appends preserve earlier list
   entries through the provided API, but the records are mutable and are not
   durable or tamper-proof.
@@ -128,6 +199,10 @@ authority.approve_conclusion("conclusion-H1", "operator")
 * `PrinciplesChecker.review` does not screen text automatically. It records
   caller-supplied compliance or marks principles unassessed when no compliance
   mapping is provided.
+* Task event and feedback rows persist in SQLite and are append-only through the
+  store API, but the database is not tamper-proof and administrators can modify
+  it directly. The task workflow is separate from the legacy hypothesis-analysis
+  workflow.
 
 ## Documentation
 

@@ -28,6 +28,28 @@ class FindingType:
     RECOMMENDATION = "recommendation"
 
 
+EVIDENCE_TYPE_DIRECT = "direct"
+EVIDENCE_TYPE_INDIRECT = "indirect"
+STANCE_SUPPORTING = "supporting"
+STANCE_NON_CONFIRMING = "non_confirming"
+
+VALID_EVIDENCE_TYPES = frozenset({EVIDENCE_TYPE_DIRECT, EVIDENCE_TYPE_INDIRECT})
+VALID_STANCES = frozenset({STANCE_SUPPORTING, STANCE_NON_CONFIRMING})
+VALID_FINDING_TYPES = frozenset(
+    {
+        FindingType.SOURCE_MATERIAL,
+        FindingType.SUPPORTED_FINDING,
+        FindingType.INTERPRETATION,
+        FindingType.ASSUMPTION,
+        FindingType.RECOMMENDATION,
+    }
+)
+
+
+class EvidenceMapError(ValueError):
+    """Raised when evidence or finding integrity constraints are violated."""
+
+
 @dataclass
 class SourceIndex:
     """Source metadata for auditability and traceability (step 3: Index evidence)."""
@@ -115,12 +137,35 @@ class EvidenceMap:
         self._evidence_gaps: Dict[str, List[str]] = {}
 
     def add_evidence(self, item: EvidenceItem) -> None:
+        if item.id in self._evidence:
+            raise EvidenceMapError(f"Duplicate evidence id: {item.id}")
+        if item.evidence_type not in VALID_EVIDENCE_TYPES:
+            raise EvidenceMapError(f"Invalid evidence type: {item.evidence_type}")
+        if item.stance not in VALID_STANCES:
+            raise EvidenceMapError(f"Invalid stance: {item.stance}")
         self._evidence[item.id] = item
         self._hypothesis_evidence.setdefault(item.hypothesis_id, []).append(item.id)
 
     def add_finding(self, finding: Finding) -> None:
+        if finding.id in self._findings:
+            raise EvidenceMapError(f"Duplicate finding id: {finding.id}")
+        if finding.finding_type not in VALID_FINDING_TYPES:
+            raise EvidenceMapError(f"Invalid finding type: {finding.finding_type}")
+        for ref in finding.evidence_refs:
+            self.validate_evidence_reference(finding.hypothesis_id, ref)
         self._findings[finding.id] = finding
         self._hypothesis_findings.setdefault(finding.hypothesis_id, []).append(finding.id)
+
+    def validate_evidence_reference(self, hypothesis_id: str, evidence_id: str) -> None:
+        """Validate that an evidence reference exists and belongs to the hypothesis."""
+        item = self._evidence.get(evidence_id)
+        if item is None:
+            raise EvidenceMapError(f"Unknown evidence reference: {evidence_id}")
+        if item.hypothesis_id != hypothesis_id:
+            raise EvidenceMapError(
+                f"Evidence {evidence_id} belongs to hypothesis {item.hypothesis_id}, "
+                f"not {hypothesis_id}"
+            )
 
     def get_evidence(self, item_id: str) -> Optional[EvidenceItem]:
         return self._evidence.get(item_id)

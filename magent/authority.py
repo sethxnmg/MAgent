@@ -43,6 +43,10 @@ class ConsequentialConclusion:
     status: str = "pending"
     approved_by: Optional[str] = None
     approved_at: Optional[str] = None
+    rejected_by: Optional[str] = None
+    rejected_at: Optional[str] = None
+    withdrawn_by: Optional[str] = None
+    withdrawn_at: Optional[str] = None
     created_at: str = field(default_factory=utc_now)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
@@ -56,6 +60,10 @@ class ConsequentialConclusion:
             "status": self.status,
             "approved_by": self.approved_by,
             "approved_at": self.approved_at,
+            "rejected_by": self.rejected_by,
+            "rejected_at": self.rejected_at,
+            "withdrawn_by": self.withdrawn_by,
+            "withdrawn_at": self.withdrawn_at,
             "created_at": self.created_at,
             "metadata": dict(self.metadata),
         }
@@ -137,8 +145,8 @@ class AuthorityGate:
                 f"Conclusion {conclusion_id} is not pending (status={conclusion.status})"
             )
         conclusion.status = "rejected"
-        conclusion.approved_by = operator
-        conclusion.approved_at = utc_now()
+        conclusion.rejected_by = operator
+        conclusion.rejected_at = utc_now()
         return conclusion
 
     def withdraw_conclusion(self, conclusion_id: str, operator: str) -> ConsequentialConclusion:
@@ -151,8 +159,8 @@ class AuthorityGate:
                 f"Conclusion {conclusion_id} is not approved (status={conclusion.status})"
             )
         conclusion.status = "withdrawn"
-        conclusion.approved_by = operator
-        conclusion.approved_at = utc_now()
+        conclusion.withdrawn_by = operator
+        conclusion.withdrawn_at = utc_now()
         return conclusion
 
     def get_conclusion(self, conclusion_id: str) -> Optional[ConsequentialConclusion]:
