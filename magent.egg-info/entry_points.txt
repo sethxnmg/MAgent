@@ -1,2 +1,3 @@
 [console_scripts]
 magent = magent.cli:main
+magent-web = magent.web:main

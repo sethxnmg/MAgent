@@ -173,7 +173,7 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 
 **Persistent task request requirements:**
 - A submission records a non-empty title, request text, requester, objective, and scope and begins in `pending_approval`.
-- Only a valid human decision can move a task to `approved`; every decision records the supplied operator label, timestamp, reason, and event.
+- Only an authenticated reviewer/admin decision can move a task to `approved`; every decision records the account attribution, timestamp, reason, and event.
 - `stop` must prevent further progression until a human explicitly reapproves the stopped request. Rejected and completed tasks are terminal.
 - Feedback is attributed and appended to the request history.
 - Browser writes require session-bound CSRF protection. Authenticated sessions are role-scoped; the local web app binds to loopback by default.

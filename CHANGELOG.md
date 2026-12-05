@@ -18,7 +18,7 @@
 - `magent/workflow.py` — `HypothesisVerificationWorkflow`, `WorkflowStep` (7-step hypothesis verification).
 - `magent/principles.py` — `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity` (constructive-communication principles review).
 - `magent/cli.py` — CLI: `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `audit`, `status`.
-- `magent/web.py` — Flask web app: task submission, workflow operations, human feedback (approve/reject/withdraw), status/audit/principles query endpoints.
+- Web app module — Flask task submission, task status, and feedback.
 
 **Created tests**
 - `test_principles.py` — unittest suite for principles requirements and compliance assessment.
@@ -56,11 +56,25 @@ Aligned code with the latest `spec.json`:
 ### Persistent task workflow and container runtime (2026-12-05)
 
 - Added a SQLite task store shared by `magent task` commands and the web app. Submissions begin in `pending_approval`; valid human transitions, feedback, and event history persist across invocations.
-- Replaced the earlier stateless web prototype with a task desk, HTML forms, JSON API, CSRF protection for browser forms, and token-gated human decisions. Operator identity remains a recorded username, not a verified user account.
-- Added a single-application Docker image and Compose service with a named persistent volume, loopback-only host binding, non-root execution, read-only root filesystem, dropped capabilities, and required approval-token configuration.
+- Replaced the earlier stateless web prototype with a task desk, HTML forms, JSON API, CSRF protection for browser forms, and human decisions gated by the then-current authentication design.
+- Added a single-application Docker image and Compose service with a named persistent volume, loopback-only host binding, non-root execution, read-only root filesystem, dropped capabilities, and required runtime-secret configuration.
 - Added focused store/CLI and Flask integration tests.
 - No request executor was added; approval records a GO state only. Local-model selection and training remain deferred until purpose, device constraints, and an approved dataset are supplied.
 
-### Verification status (environment limitation)
+### Authentication, migrations, and persistent hypothesis workflow (2026-12-05)
 
-No Python interpreter is installed in this environment (only Microsoft Store stubs). Execution, import, lint, typecheck, and unit tests have not been run. Validate with `pip install -e .` and `pip install magent[web]` once Python 3.9+ is available.
+- Added local accounts with `admin`, `requester`, and `reviewer` roles. Requester access is object-scoped; reviewer/admin access is role-gated. CLI passwords are prompted, and browser sessions use CSRF protection.
+- Added schema versioning, `sqlite3.Row`, and transactional migrations, preserving legacy task rows and rolling back failed migrations.
+- Added persistent hypothesis/research/evidence/finding/step/conclusion records in the shared SQLite schema. Evidence attestations and conclusion decisions bind to content hashes and exact versions.
+- Persisted task and workflow decisions separately from task approval state; persistent mutations append hash-chained audit events transactionally.
+- Added regression coverage for authentication and impersonation boundaries, persistence across CLI runs, migrations/rollback, exact-hash decisions, tampering/concurrent writes, defensive copies, and version history.
+- Reconciled `TECHNICAL_DOCUMENTATION.md` and `SYSTEM_LOG.md` with the implemented design and recorded only observed verification.
+
+### Verification results (2026-12-05)
+
+- `python -m unittest discover -v`: **32 tests passed**.
+- Core package build/install: `pip install --no-deps .` succeeded; wheel `magent-0.1.0-py3-none-any.whl` built.
+- Web-extra build/install: `pip install --no-deps '.[web]'` succeeded; the wheel built and installed with the preinstalled web dependencies.
+- Installed `magent --help` returned the complete legacy and persistent command groups.
+- `pytest` is not installed; unittest is the configured test runner used here.
+- No local model was downloaded or trained; this remains deferred pending an approved use case, device constraints, and dataset.

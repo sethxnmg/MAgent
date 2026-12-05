@@ -14,7 +14,9 @@ The repository-level chronology is maintained in [`CHANGELOG.md`](../CHANGELOG.m
 4. **2026-12-05 — Documentation pass:** added capability, safety, system-log, agent-requirements, and technical-documentation files and linked them from the README.
 5. **2026-12-05 — Documentation accuracy pass:** clarified in-memory CLI behavior, non-enforced safeguards, interface differences, and control/user-space boundaries in the README and detailed documentation.
 6. **2026-12-05 — Agent requirements expansion:** added the requested emotional/evidentiary and non-escalation principles, multiple-perspective and educator-oriented requirements to `spec.json`, the structured principles registry, tests, and supporting documentation.
-7. **2026-12-05 — Persistent task workflow:** added a SQLite task store, persistent task CLI commands, HTML task desk and JSON API, operator-gated decisions, feedback/event history, task-store and web integration tests, and a single-container Docker Compose runtime.
+7. **2026-12-05 — Persistent task workflow:** added a SQLite task store, persistent task CLI commands, HTML task desk and JSON API, authenticated human decisions, feedback/event history, and a single-container Docker Compose runtime.
+8. **2026-12-05 — Authentication and workflow hardening:** introduced local role-based accounts; versioned, atomic SQLite migrations; persistent hypothesis research/evidence/findings/conclusions; evidence attestations and exact-version/hash decisions; and a shared, verifiable audit chain. Added migration, access-control, persistence, audit-integrity, authority-copy, and version-history tests.
+9. **2026-12-05 — Documentation and verification reconciliation:** updated the technical guide, requirements, safety and capability descriptions to distinguish persistent workflow commands from legacy in-memory analysis. Full unittest discovery passed 32 tests; core and web package build/install checks succeeded.
 
 This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred.
 
@@ -36,11 +38,18 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent/cli.py` | `main()`, command handlers | Command-line interface |
 | `test_principles.py` | `PrinciplesTests` | Unit tests for principles |
 | `magent/tasks.py` | `TaskStore`, request/feedback/event records | SQLite-backed persistent task workflow and human state transitions |
-| `magent/web.py` | `create_app()`, `main()` | HTML task desk, JSON API, CSRF protection, operator-token checks |
+| `magent/web.py` | `create_app()`, `main()` | HTML task desk, JSON API, session authentication, role/object checks, CSRF |
+| `magent/auth.py` | `_is_loopback_host()` | Host-boundary helper; account operations are centralized in `TaskStore` |
+| `magent/schema.py` | migration registry, `initialize_database()` | Versioned schema and transactional migration application |
+| `magent/workflow_store.py` | `WorkflowStore` | Authenticated persistent hypothesis, evidence, conclusion, decision, and audit records |
+| `magent/templates/login.html` | Login form | Local account login |
 | `magent/templates/index.html` | Task form and request list | Browser task submissions and recent request overview |
 | `magent/templates/task_detail.html` | Request, control, feedback, and history views | Human decisions and task record details |
 | `test_tasks.py` | `TaskStoreTests` | SQLite lifecycle and CLI persistence tests |
 | `test_task_web.py` | `TaskWebTests` | Web persistence, API, authentication, and CSRF tests |
+| `test_schema_migrations.py` | `SchemaMigrationTests` | Fresh setup, legacy-data migration, rollback, and retry |
+| `test_workflow_store.py` | `WorkflowStoreTests` | Persisted analysis, permissions, attestations, decision hashes, and CLI |
+| `test_governance_authority.py` | focused test classes | Version history and defensive-copy regression coverage |
 | `Dockerfile`, `compose.yaml` | Single application container and named SQLite volume | Local container runtime |
 
 ### Control-flow record (design-time)
@@ -52,18 +61,19 @@ This chronology reflects changes recorded in the repository changelog and curren
 5. **Parallel comparison (control)** — `compare_in_parallel()` summarizes hypotheses and creates pending criterion scores; it does not rank or evaluate them; appends an `AuditEntry` (action=`compare_in_parallel`), marks step 5 complete.
 6. **Reasoning documentation (control)** — `document_reasoning()` records decision/rationale/risks/gaps; appends an `AuditEntry` (action=`document_reasoning`), marks step 6 complete.
 7. **Human-presentation boundary (control)** — `present_for_human_review()` calls `authority.propose_conclusion(...)`, creating a `ConsequentialConclusion` in `pending` status; appends an `AuditEntry` (action=`present_for_human_review`), marks step 7 complete. The conclusion is NOT released.
-8. **Human approval/reject/withdraw (control + user boundary)** — `approve_conclusion`, `reject_conclusion`, `withdraw_conclusion` change in-memory status and set operator/timestamp fields. The methods do not authenticate the operator or append their own audit entries. Status validation is not an external release-control mechanism.
-9. **Audit export (control)** — `AuditTrail.export()`, `entries_for_target()`, and `entries_by_action()` return entries held by that process. Entries are append-style by API convention, not immutable; fields and nested data can be mutated directly.
+8. **Legacy human approval/reject/withdraw (control + user boundary)** — `approve_conclusion`, `reject_conclusion`, and `withdraw_conclusion` change in-memory status and set operator/timestamp fields. This legacy API does not authenticate the operator or append persistent audit entries; returned conclusion objects are defensive copies. Persistent workflow decisions instead use authenticated roles, exact content hashes, and the SQLite audit chain.
+9. **Audit export (control)** — `AuditTrail.export()`, `entries_for_target()`, and `entries_by_action()` return detached snapshots from the current process. Audit entries are frozen and nested detail is read-only; these in-memory records are not persisted.
 10. **Principles review (control + user boundary)** — `PrinciplesChecker.assess(compliance)` / `review(text, compliance=None)` records caller-supplied compliance determinations; no text auto-detection occurs. With no compliance mapping, principles are flagged as unassessed.
 11. **Task request lifecycle (control + user boundary)** — `TaskStore.submit()` persists a request as `pending_approval`; `transition()` validates human-supplied approve/stop/reject/complete decisions and appends an event in the same SQLite transaction; `add_feedback()` appends attributed feedback and an event. A stopped request requires explicit reapproval. No executor is connected.
+12. **Persistent hypothesis workflow (control + user boundary)** — authenticated workflow commands store sources, evidence, attestations, findings, steps, conclusion versions, human decisions, and audit events in the shared SQLite schema. Attestations bind evidence hashes; conclusion decisions bind the exact current version and content hash. This is separate from the legacy in-memory workflow.
 
 ### Control-space requirements
 
-- **Authority boundary:** treat the product as assistive and non-authoritative; keep consequential decisions and approvals with human operators. Do not impersonate commanders or enable role swapping. The package models conclusion status but does not authenticate operators or enforce access control.
+- **Authority boundary:** treat the product as assistive and non-authoritative; keep consequential decisions and approvals with human operators. Do not impersonate commanders or enable role swapping. Legacy `AuthorityGate` models status only; persistent task/workflow decisions require authenticated accounts and role/object checks.
 - **Evidence discipline:** distinguish source material, supported findings, interpretations, assumptions, and recommendations; carry source metadata and uncertainty where callers provide them.
 - **Communication and non-escalation:** acknowledge emotion as a valid experience without treating it alone as proof; support multiple perspectives without imposed narratives; reject retaliation and focus on ethical, practical outcomes. These are agent behavior requirements, not automatic package checks.
 - **Bias checks:** seek supporting and non-confirming evidence and compare alternatives using shared criteria. Current evaluation reports counts and a selection-bias heuristic; other listed checks and comparison scores are not automatically evaluated.
-- **Analysis audit and change history:** use the audit/version APIs where traceability is needed. These records remain process-local, mutable, and not cryptographically protected. Task events are persisted separately in SQLite but can be changed by a database administrator.
+- **Analysis audit and change history:** legacy `AuditTrail` and versions remain process-local. Persistent task/workflow mutations write hash-chained audit events transactionally; the chain detects unaccompanied changes but does not resist a privileged database owner who rewrites records and recomputes hashes.
 - **Specification boundary:** `--spec` is informational; runtime code does not load or enforce the JSON requirements file.
 - **Output discipline:** keep work in the stated scope and disclose uncertainty. This is an agent/operator requirement, not an automatic output validator.
 
@@ -96,11 +106,15 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent audit [target]` | Show audit trail | Read-only export of `AuditTrail` entries |
 | `magent status <hyp>` | Show hypothesis status and evidence summary | Read-only view of `Hypothesis` + `EvidenceMap.summary()` |
 | `magent task submit|list|show|approve|stop|reject|complete|feedback` | Persist and manage task requests | SQLite state shared with the web app; explicit operator decisions; no task executor |
+| `magent user bootstrap-admin|create|list` | Bootstrap and manage local accounts | Password hashes and roles persist in shared SQLite |
+| `magent workflow define|list|show|research|evidence|attest|finding|step|conclusion` | Persist hypothesis research and decision flow | Authenticated operations; evidence and conclusion hashes; human reviewer decision |
 
 ### Web interface user-space commands (`magent-web`, requires Flask)
 
 | Endpoint | Method | Purpose | Human decision boundary |
 |----------|--------|---------|------------------------|
+| `/login` | GET/POST | Authenticate a local account | Session identity |
+| `/logout` | POST | End the authenticated session | CSRF-protected |
 | `GET /` | Show submission form and recent task requests | Read-only | None |
 | `POST /tasks` | Submit a task request | Creates `pending_approval` record | CSRF token for browser form |
 | `GET /tasks/<id>` | Show task, feedback, and event history | Read-only | None |
@@ -109,25 +123,25 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `POST /api/tasks` | Submit a task request | Creates `pending_approval` record | JSON body |
 | `GET /api/tasks/<id>` | Retrieve a task and history | Read-only | None |
 | `POST /api/tasks/<id>/feedback` | Add feedback | Appends feedback/event | JSON body |
-| `POST /api/tasks/<id>/approve` | Approve (GO) | Sets status to `approved` | Basic auth with configured token; username recorded |
-| `POST /api/tasks/<id>/stop` | Stop or pause | Sets status to `stopped` | Basic auth with configured token; username recorded |
-| `POST /api/tasks/<id>/reject` | Reject request | Sets status to `rejected` | Basic auth with configured token; username recorded |
-| `POST /api/tasks/<id>/complete` | Mark approved request complete | Sets status to `completed` | Basic auth with configured token; username recorded |
+| `POST /api/tasks/<id>/approve` | Approve (GO) | Sets status to `approved` | Authenticated reviewer/admin; CSRF for browser forms |
+| `POST /api/tasks/<id>/stop` | Stop or pause | Sets status to `stopped` | Authenticated reviewer/admin; CSRF for browser forms |
+| `POST /api/tasks/<id>/reject` | Reject request | Sets status to `rejected` | Authenticated reviewer/admin; CSRF for browser forms |
+| `POST /api/tasks/<id>/complete` | Mark approved request complete | Sets status to `completed` | Authenticated reviewer/admin; CSRF for browser forms |
 | `GET /healthz` | Container health check | Read-only | None |
 
-**State limitation:** The hypothesis-analysis framework remains process-local; its hypotheses, conclusions, and audit entries are not persisted between commands or requests. The task CLI and web task desk share SQLite and persist their own request, feedback, decision, and event records. This does not connect approval to an executor.
+**State limitation:** Legacy top-level hypothesis-analysis commands remain process-local. The authenticated workflow and task command groups share SQLite persistence. The web task desk exposes task operations, not the hypothesis workflow. No approval connects to an executor.
 
 ### User-space requirements
 
 - Supply the task objective, scope, hypothesis boundaries, and source details; do not treat missing metadata as validated facts.
 - Provide supporting and non-confirming material when available, and identify evidence gaps and limitations.
 - Treat evaluation output as a checklist/heuristic, not as proof of logical consistency or technical correctness.
-- A human operator is responsible for an explicit approval decision. The operator string is caller-supplied and is not an authenticated identity.
-- Task requesters provide title, request text, requester, objective, and scope. Operators review the request and its feedback before deciding.
-- Web decision controls require the configured shared token; the username is recorded as an operator label, not a verified account identity. CLI operator labels are caller-supplied.
+- A human reviewer/admin is responsible for explicit approval; account identity and role are checked for persistent CLI and web operations.
+- Task requesters provide title, request text, objective, and scope. Requester identity and feedback author are derived from the authenticated account.
+- CLI commands prompt for passwords; web browser forms use session-bound CSRF tokens. Public mode requires a trusted HTTPS proxy.
 - A stopped task needs explicit reapproval to proceed. Approval records status only; it does not execute the task.
 - Review text against the published principle requirements and supply the compliance mapping explicitly; `magent review` without a mapping reports unassessed principles and exits nonzero.
-- Use the Python API with shared objects for a stateful hypothesis-analysis workflow. Task requests instead persist in SQLite across CLI and web requests.
+- Use the legacy Python API with shared objects only for process-local analysis. Use authenticated `magent workflow` commands for cross-run persistence.
 
 ### Programmatic API (user space)
 
@@ -170,10 +184,10 @@ The Python API can share state while caller-owned objects remain in the same pro
 
 ### Human-operator responsibilities (user space)
 - Provide compliance determinations for principles review (`assess(compliance=...)`); a text-only review does not determine compliance.
-- Approve, reject, or withdraw consequential conclusions (`approve_conclusion` / `reject_conclusion` / `withdraw_conclusion`), via CLI or web endpoints.
+- Approve or reject persistent conclusions only as a reviewer/admin, against the exact version and hash. Legacy Python `AuthorityGate` methods remain in-memory and do not authenticate the supplied operator string.
 - Supply evidence gaps, limitations, and uncertainty fields when data is incomplete; the implementation does not infer them.
 - Define hypothesis boundaries, objective, and scope within project objectives.
-- Use `operator` identification in web approve/reject/withdraw requests; the operator string is caller-supplied and is not an authenticated identity.
+- Persistent audit attribution is derived from the authenticated account; the legacy Python API's operator strings are caller-supplied.
 
 ---
 
@@ -181,5 +195,5 @@ The Python API can share state while caller-owned objects remain in the same pro
 
 - **Included:** All module/class/function definitions, CLI commands, control-flow steps, audit fields, versioning model, and human-operator responsibilities as implemented in the repository.
 - **Runtime boundary:** This file is not an execution log. The hypothesis-analysis `AuditTrail` remains in-memory and is lost at process exit. Task requests, decisions, feedback, and events persist in the configured SQLite database; this history is not cryptographically immutable.
-- **Verification boundary:** `CHANGELOG.md` records test and CLI verification claims from implementation work. Tests cover principles, SQLite task transitions and CLI persistence, plus web API/authentication/CSRF behavior; they do not prove all requirements or tamper resistance.
+- **Verification boundary:** The current full `unittest discover -v` run passed 32 tests on 2026-12-05, including principles, migrations, authenticated workflow/task persistence, web access control, audit integrity, and authority/version regressions. Core and web variants each built and installed with pip. Passing tests do not prove every requirement or tamper resistance.
 - **Excluded by design:** No autonomous task executor, cloud database, or external service integration is connected to the workflow.

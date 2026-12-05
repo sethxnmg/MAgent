@@ -7,7 +7,8 @@ team-dynamic effects. The analysis framework and SQLite task store use the
 standard library; the optional web interface uses Flask and Waitress. The
 system combines a 7-step verification workflow, human-controlled consequential
 decisions, evidence/assumption separation, constructive-principles review, a
-registered information-term sequence, and a separate persistent task workflow.
+registered information-term sequence, a persistent authenticated hypothesis
+workflow, and a task-request lifecycle within one shared SQLite schema.
 
 The governing specification is `spec.json`. Runtime code implements the
 mechanisms described there; it does not infer approvals, detect principle
@@ -42,14 +43,18 @@ Core relationships:
 - `AuthorityGate` owns proposed conclusions and permits status changes only
   through human operator methods.
 - `EvidenceMap` owns evidence, findings, evidence gaps, and hypothesis indexes.
-- `AuditTrail` receives audit entries and version data in mutable, process-local containers.
+- `AuditTrail` stores immutable audit-entry snapshots and copied version data
+  in process-local containers.
 - `PrinciplesChecker` exposes principle requirements and term definitions.
 - `Hypothesis` and `HypothesisStatus` represent workflow state.
 - `spec.json` supplies the normative data and requirements.
-- `TaskStore` persists task submissions, decisions, feedback, and events in
-  SQLite; the CLI task commands and web app share this store.
-- The task store is separate from the process-local hypothesis workflow and
-  its mutable in-memory `AuditTrail`.
+- `TaskStore` persists task submissions, decisions, feedback, and events;
+  `WorkflowStore` persists hypotheses, research, evidence, attestations,
+  findings, steps, conclusion versions, and conclusion decisions.
+- Both stores use `schema.py`, the same accounts, and the same persistent audit
+  chain. Task decisions and conclusion decisions remain separate types.
+- The legacy `AuditTrail` remains in-memory; persistent mutations use
+  sequence-numbered, SHA-256-linked SQLite audit events.
 
 ## 3. Repository file inventory
 
@@ -65,7 +70,7 @@ Core sections:
 - `[project.scripts]` maps the `magent` console command to `magent.cli:main`.
 - `[project.scripts]` also maps `magent-web` to `magent.web:main`.
 - `[project.optional-dependencies]` defines Flask and Waitress under the `web`
-  extra.
+  extra and pytest/pytest-cov under the `test` extra.
 - `[tool.setuptools.packages.find]` selects `magent*` packages from the repository
   root.
 - `[tool.setuptools.package-data]` includes HTML templates in installed wheels.
@@ -243,8 +248,8 @@ Core blocks:
 - `reject_conclusion()` accepts only a pending conclusion.
 - `withdraw_conclusion()` accepts only an approved conclusion and reverses its
   release status non-destructively.
-- `get_conclusion()`, `list_conclusions()`, and `pending_conclusions()` expose
-  state for review.
+- `get_conclusion()`, `list_conclusions()`, and `pending_conclusions()` return
+  defensive copies for review.
 - `is_release_blocked()` returns `True` unless the conclusion is approved.
 - `block_autonomous_action()` records an attempted or conceptual blocked action.
 
@@ -253,8 +258,9 @@ Safety behavior and limits:
 - It cannot infer or validate operator identity cryptographically.
 - Approval is a method-level business rule, not an authentication system.
 - No external side effect or consequential release is performed or gated.
-- Conclusion objects and status fields are mutable; direct caller mutation can
-  bypass the status methods.
+- The returned conclusion objects are mutable copies; changing one does not
+  alter the gate's stored record. The supplied operator label is not
+  authenticated by this legacy in-memory API.
 
 Interactions:
 
@@ -378,7 +384,7 @@ Internal state:
 Core operations:
 
 - `append()` and `log()` add entries.
-- `entries()` and filtered query methods expose entries.
+- `entries()` and filtered query methods return immutable audit-entry snapshots.
 - `export()` serializes entries.
 - `version_record()` creates or updates a versioned record.
 - `record_history()` retrieves prior versions.
@@ -388,8 +394,9 @@ Limitations:
 - It is in-memory and process-local.
 - It does not write to disk or an external audit database.
 - It does not cryptographically sign or immutably seal entries.
-- Audit entries and nested `detail` values can be changed through direct object
-  access. "Append-only" describes the intended API use, not enforced immutability.
+- Audit entries are frozen and nested `detail` values are recursively
+  read-only. Exported dictionaries are detached copies. "Append-only" still
+  applies only to the in-memory API; it is not persistent storage.
 
 Interactions:
 
@@ -620,26 +627,67 @@ Command groups:
 - `terms` prints the A–F information registry.
 - `audit` prints audit entries.
 - `status` prints hypothesis status and evidence summary.
-- `task submit|list|show|approve|stop|reject|complete|feedback` operates on
-  the persistent SQLite task store and does not call `_framework()`.
+- `user bootstrap-admin|create|list` manages local SQLite accounts; passwords
+  are prompted through `getpass`.
+- `task submit|list|show|approve|stop|reject|complete|feedback` operates on the
+  persistent task store.
+- `workflow define|list|show|research|evidence|attest|finding|step|conclusion`
+  authenticates a user and operates on the persistent workflow store.
+- `audit-verify` checks the persistent audit hash chain.
 
 `main()`
 
 - Parses arguments.
-- Selects an analysis handler from `COMMAND_HANDLERS` or a task handler from
-  `TASK_COMMAND_HANDLERS`.
+- Selects legacy analysis, user, task, or persistent-workflow handlers.
 - Converts `KeyError` and `ValueError` into stderr errors with a nonzero exit.
 
 CLI state limitation:
 
-- `_framework()` creates new state for every analysis CLI process.
-- Separate analysis invocations do not share hypotheses, evidence, conclusions,
-  or audit entries. The separate `task` command group persists its records in
-  SQLite across invocations.
+- `_framework()` creates new state for every legacy analysis CLI process.
+- Legacy analysis invocations do not share hypotheses, evidence, conclusions,
+  or in-memory audit entries. `workflow` and `task` command groups persist
+  through the shared SQLite database.
 - `expand_and_classify_research()`, `withdraw_conclusion()`, and
-  `list_blocked_actions()` are not CLI subcommands.
-- A persistent storage/service layer is not included for the hypothesis-analysis
-  workflow; SQLite is used only for the task-request interface.
+  `list_blocked_actions()` are not CLI subcommands. Persistent research records
+  can be added with `workflow research`.
+
+### 4.9 `magent/schema.py`
+
+`initialize_database(connection)` configures `sqlite3.Row`, checks
+`PRAGMA user_version`, and applies versioned schema changes in a single
+`BEGIN IMMEDIATE` transaction. Version 1 creates shared user, task, workflow,
+decision, and audit tables and adds compatibility columns to older task tables.
+Version 2 adds `human_decisions.content_hash`. Any exception rolls back schema
+and version metadata. Existing task rows are preserved.
+
+### 4.10 `magent/workflow_store.py`
+
+`WorkflowStore` uses `TaskStore`'s connection configuration, identity checks,
+database path, migrations, and persistent audit writer. Operations are
+transactional and enforce object access for requesters and broader access for
+reviewers/admins.
+
+- `define_hypothesis()` persists an independently scoped hypothesis and step 1.
+- `expand_research()` records queries and source metadata as workflow step 2;
+  it does not perform external search.
+- `index_evidence()` requires source metadata, hashes canonical evidence
+  content, and supports additional evidence until evaluation begins.
+- `attest_evidence()` is reviewer/admin-only; it rechecks the digest, writes an
+  attestation, and marks the item verified.
+- `add_finding()` validates evidence references. A verified finding requires a
+  reviewer/admin and current matching evidence attestations.
+- `complete_step()` persists evaluation criteria, checks that compared
+  hypotheses use identical criteria, and records reasoning for step 6.
+- `create_conclusion()` and `add_conclusion_version()` write immutable version
+  rows whose hashes include content, uncertainty, and evidence-hash references.
+- `decide_conclusion()` requires a reviewer/admin and the current version/hash,
+  revalidates the conclusion and evidence bindings, then records an independent
+  conclusion decision and audit event.
+- `get_hypothesis()`, `list_hypotheses()`, and `get_conclusion()` enforce
+  account/object access for reads.
+
+Task approvals and conclusion approvals remain separate state machines and
+decision records. The package does not execute approved tasks.
 
 ## 5. Test files
 
@@ -676,13 +724,31 @@ Exercises the SQLite store and task CLI using temporary files. It checks initial
 pending state, persistence across store instances, valid and invalid state
 transitions, stopped-task reapproval, attributed feedback/events, validation,
 missing IDs, and a submit-then-approve CLI sequence.
+It also checks concurrent submissions maintain a contiguous audit chain and
+that event tampering is detected.
 
 ### 5.3 `test_task_web.py`
 
 Exercises the Flask test client against a temporary SQLite database. It covers
-task creation, feedback, authenticated approval, persistence across app
-instances, refusal when approval is not configured, and CSRF rejection for
-browser forms.
+session login, requester object access, reviewer decisions, feedback
+attribution, public HTTPS-proxy checks, and CSRF rejection for browser forms.
+
+### 5.4 `test_schema_migrations.py`
+
+Covers fresh initialization, `sqlite3.Row`, preservation of legacy task rows,
+transaction rollback for fresh and v2 migrations, and successful retry.
+
+### 5.5 `test_workflow_store.py`
+
+Covers authenticated CLI persistence, shared SQLite state, ownership and
+reviewer-role enforcement, evidence attestation, matching comparison
+criteria, task/conclusion decision separation, conclusion version/hash checks,
+tamper detection, and the persistent audit chain.
+
+### 5.6 `test_governance_authority.py`
+
+Covers `VersionedRecord` input validation/history preservation and defensive
+copies from `AuthorityGate`.
 
 ## 6. Documentation files
 
@@ -710,12 +776,18 @@ versioning behavior, human responsibilities, and verification boundaries.
 
 This file. It provides file-by-file code and architecture documentation.
 
+### `docs/HARDWARE_RESEARCH.md`
+
+Records the local-model device research and the reasons that model selection,
+download, and training are deferred. It is not a runtime dependency or a model
+configuration file.
+
 ### `Dockerfile`, `compose.yaml`, `.dockerignore`, and `.gitignore`
 
 The Dockerfile builds the optional web runtime, creates a non-root application
-user, and exposes port 8000 with a `/healthz` probe. Compose runs one app
-container, requires an approval token, persists `/data` in a named volume, binds
-to host loopback, and applies container hardening settings. The ignore files
+user, and exposes port 8000 with a `/healthz` probe. Compose requires initial
+administrator credentials and a session secret, persists `/data` in a named
+volume, binds to host loopback, and applies container hardening settings. The ignore files
 exclude local environments, secrets, SQLite data, caches, Git metadata, and
 build outputs from their respective contexts.
 
@@ -732,8 +804,10 @@ Files present in this repository snapshot:
   distribution.
 - `dependency_links.txt` — generated dependency-link metadata; it is empty in
   this snapshot.
+- `requires.txt` — generated optional dependency declarations for the web and
+  test extras when present.
 - `entry_points.txt` — generated console-script declaration for
-  `magent = magent.cli:main`.
+  `magent = magent.cli:main` and `magent-web = magent.web:main`.
 - `top_level.txt` — generated list of top-level import packages (`magent`).
 
 Other environment artifacts such as `.venv/`, `__pycache__/`, and the local
@@ -824,9 +898,28 @@ CLI: magent task submit         HTML: POST /tasks         JSON: POST /api/tasks
                     feedback and decisions append events
 ```
 
-The task CLI and web app share the same configured database. The legacy
-hypothesis-analysis workflow remains separate and in-memory. Approval changes
+The task CLI and web app share the same configured database. Approval changes
 recorded task state only; no task executor is connected.
+
+## 8.5 Persistent hypothesis workflow
+
+```text
+authenticated account
+  -> define hypothesis / step 1
+  -> record queries and sources / step 2
+  -> index hash-bound evidence / step 3
+  -> reviewer attestation
+  -> evaluate with explicit criteria / step 4
+  -> compare using identical criteria / step 5
+  -> document reasoning and uncertainty / step 6
+  -> create immutable conclusion version / step 7
+  -> reviewer/admin decides exact version + hash
+  -> human_decisions + audit event in one transaction
+```
+
+Evidence and conclusion hashes bind the reviewed content and evidence snapshot;
+hash chaining does not prevent a privileged database owner from rewriting the
+database and recomputing hashes.
 
 ## 9. File-by-file task and runtime additions
 
@@ -841,54 +934,71 @@ Provides the standard-library SQLite persistence layer.
   `to_dict()` methods. A task response includes its feedback and event history.
 - `default_database_path()` reads `MAGENT_DB_PATH`; otherwise it selects
   `~/.magent/tasks.sqlite3`.
-- `TaskStore.__init__()` creates the database parent directory and initializes
-  the `task_requests`, `task_feedback`, and `task_events` tables and indexes.
-  SQLite foreign keys and a bounded busy timeout are enabled on each connection.
+- `TaskStore.__init__()` creates the database parent directory, uses restrictive
+  database-file permissions where supported, and invokes the versioned schema
+  initializer. It does not change permissions on a pre-existing parent folder.
+- `_connect()` configures `sqlite3.Row`, foreign keys, busy timeout, and full
+  synchronous writes.
+- Account operations bootstrap the first admin, create/disable accounts, and
+  authenticate PBKDF2-HMAC-SHA256 password hashes.
 - `_required_text()` validates required text and field-specific maximum lengths.
 - `submit()` creates a `pending_approval` record and `submitted` event.
 - `transition()` uses an immediate transaction to validate the old status,
-  update the request, and append the event atomically. Stopped requests must be
-  explicitly reapproved; rejected and completed requests are terminal.
+  update the request, write a separate task decision, and append the event
+  atomically. Stopped requests must be explicitly reapproved; rejected and
+  completed requests are terminal.
 - `add_feedback()` verifies the task exists, inserts the feedback, and appends
   a related event in one transaction.
-- `get()` and `list()` retrieve task state and its associated history.
+- `_require_active_actor()` enforces account status and allowed role;
+  task ownership is checked by the CLI and web layer.
+- `verify_audit_chain()` recomputes event hashes and verifies sequence and
+  previous-hash links.
 
 The event and feedback tables are append-only through this API, not protected
-against direct database edits. SQLite durability is not cryptographic audit
-integrity or a user-identity system.
+against direct database edits. The hash chain detects unaccompanied changes but
+is not an external signature or protection from database owners.
 
 ### 9.2 `magent/cli.py` task command group
 
-The existing hypothesis-analysis command handlers remain in-memory. The `task`
-subparser is a separate persistent interface:
+The legacy top-level hypothesis-analysis command handlers remain in-memory.
+Persistent account, task, and workflow command groups share SQLite:
 
-- `submit` requires `--title`, `--request`, `--requester`, `--objective`, and
-  `--scope`.
+- `user bootstrap-admin|create|list` manages local accounts.
+- `task submit` requires `--title`, `--request`, `--objective`, and `--scope`;
+  requester identity comes from the authenticated account.
 - `list` accepts optional `--status` and bounded `--limit`.
 - `show <task_id>` returns task details, feedback, and history.
-- `approve`, `stop`, `reject`, and `complete` require `--operator` and accept
-  an optional `--reason`.
-- `feedback <task_id>` requires `--author` and `--message`.
+- `approve`, `stop`, `reject`, and `complete` require an authenticated
+  reviewer/admin and accept an optional `--reason`.
+- `feedback <task_id>` requires `--message`; author attribution comes from the
+  authenticated account.
+- `workflow define|list|show|research|evidence|attest|finding|step|conclusion`
+  persists hypothesis analysis and requires authenticated accounts.
 - All subcommands accept `--db`; absent that option they use the shared default
   database path.
 
-Handlers use `TaskStore` and emit JSON to standard output. Validation errors
-are written to standard error and return a nonzero exit status.
+Handlers prompt for passwords with `getpass`, emit JSON to standard output, and
+report validation errors to standard error with a nonzero exit status.
 
 ### 9.3 `magent/web.py`
 
-`create_app(database_path=None, approval_token=None)` creates a Flask app and
-injects a shared `TaskStore` into `app.extensions`. It does not create an app
-or database at module import time.
+`create_app(database_path=None)` creates a Flask app and injects a shared
+`TaskStore` into `app.extensions`. It does not create an app or database at
+module import time.
 
-- Configuration reads `MAGENT_APPROVAL_TOKEN`, `MAGENT_SESSION_SECRET`,
-  `MAGENT_HOST`, `MAGENT_PORT`, and `MAGENT_DB_PATH`; the default host is
-  `127.0.0.1` and the default port is `8000`.
+- Configuration reads `MAGENT_ADMIN_USER`, `MAGENT_ADMIN_PASSWORD`,
+  `MAGENT_SESSION_SECRET`, `MAGENT_PUBLIC_MODE`,
+  `MAGENT_TRUSTED_PROXY_CIDRS`, `MAGENT_HOST`, `MAGENT_PORT`, and
+  `MAGENT_DB_PATH`; the default host is `127.0.0.1` and the default port is
+  `8000`. An admin is bootstrapped from environment variables only when no
+  accounts exist.
 - Browser POST forms require a session-bound CSRF token. JSON endpoints use the
   `/api/` prefix and require JSON request bodies.
-- Human decision routes require HTTP Basic authentication with the configured
-  shared token; the username is recorded as the operator label. With no token,
-  these routes return `503`. This does not provide per-user accounts.
+- Local account login establishes a session identity. Reviewer/admin roles
+  control decisions; requester records are object-scoped. The account ID and
+  username provide attribution.
+- Public mode accepts requests only through configured trusted proxy CIDRs
+  with `X-Forwarded-Proto: https`; arbitrary forwarding headers are rejected.
 - HTML routes provide the task list, request detail, feedback, and human control
   forms. JSON routes list, submit, retrieve, add feedback, and transition tasks.
 - `TaskNotFoundError` maps to HTTP 404. Invalid transition requests map to 409;
@@ -896,33 +1006,45 @@ or database at module import time.
 - `main()` serves the app through Waitress, not Flask's development server.
   `magent-web` is the package entry point.
 
-### 9.4 `magent/templates/index.html` and `task_detail.html`
+### 9.4 `magent/auth.py`
 
-`index.html` displays recent tasks and the submission form. `task_detail.html`
+Contains `_is_loopback_host()`, a small host-validation helper used by the web
+runtime. Account persistence and password verification are intentionally
+centralized in `TaskStore`, rather than duplicated in this module.
+
+### 9.5 Browser templates
+
+`login.html` provides account login. `index.html` displays recent tasks and the submission form. `task_detail.html`
 shows request scope, status, last action, feedback, and event history, with
 status-appropriate GO/STOP/reject/complete controls. All browser POST forms
-include CSRF tokens. Approval buttons are disabled when no token is configured.
+include CSRF tokens.
 Jinja autoescaping is retained for user-submitted text; no JavaScript or external
 assets are required.
 
-### 9.5 `test_tasks.py` and `test_task_web.py`
+### 9.6 `test_tasks.py` and `test_task_web.py`
 
 `test_tasks.py` uses temporary SQLite files to cover initial pending status,
 reopen/persistence behavior, transactionally recorded transitions, required
 reapproval, feedback history, invalid input, missing IDs, and CLI submit/approve
 across invocations.
 
-`test_task_web.py` uses Flask's test client and temporary files to cover JSON
-submission, feedback, authenticated approval, persistence across app instances,
-refusal without a configured token, and CSRF rejection for browser forms.
+`test_task_web.py` uses Flask's test client and temporary files to cover login,
+JSON submission, feedback attribution, role/object permissions, HTTPS proxy
+requirements, and CSRF rejection.
 
-### 9.6 `Dockerfile`, `compose.yaml`, `.dockerignore`, and `.gitignore`
+`test_schema_migrations.py`, `test_workflow_store.py`, and
+`test_governance_authority.py` cover schema rollback/legacy rows, durable
+workflow and exact-hash decisions, audit concurrency/tampering, and defensive
+copy/version-history behavior.
+
+### 9.7 `Dockerfile`, `compose.yaml`, `.dockerignore`, and `.gitignore`
 
 - `Dockerfile` builds a Python 3.12 slim image, installs the optional web extra,
   runs as UID/GID 10001, uses a read-only root filesystem-compatible layout,
   and serves on container port 8000. Health checks call `/healthz`.
-- `compose.yaml` starts one app container, requires `MAGENT_APPROVAL_TOKEN`,
-  mounts the named `magent_data` volume at `/data`, and binds host port 8000 to
+- `compose.yaml` starts one app container, requires initial administrator
+  credentials and `MAGENT_SESSION_SECRET`, mounts the named `magent_data`
+  volume at `/data`, and binds host port 8000 to
   `127.0.0.1` only. It drops Linux capabilities and enables
   `no-new-privileges`.
 - `.dockerignore` excludes Git metadata, virtual environments, caches, database
@@ -933,30 +1055,33 @@ refusal without a configured token, and CSRF rejection for browser forms.
 The named volume survives `docker compose down`; `docker compose down -v`
 removes it and its stored task database.
 
+### `LICENSE`
+
+Contains the repository's MIT license text. Package metadata declares the same
+license; this file does not affect runtime behavior.
+
 ## 10. State, dependencies, and boundaries
 
-- The hypothesis-analysis framework and its `AuditTrail` are in-memory and
-  process-local. Separate analysis CLI invocations do not share hypotheses or
-  conclusions.
-- Task records, decisions, feedback, and task events persist in SQLite across
-  CLI invocations and web requests. The CLI and web interface use the same
-  database when configured with the same path.
+- Legacy top-level hypothesis-analysis commands and their `AuditTrail` are
+  in-memory and process-local. Separate legacy invocations do not share state.
+- The persistent workflow and task command groups store records and human
+  decisions in the same SQLite database. The web app currently exposes task
+  pages and APIs, not browser workflow management.
 - The core and task store use the Python standard library. The web extra adds
   Flask and Waitress. Setuptools is required to build/install the package.
-- The HTTP approval token is shared-secret authentication. The CLI accepts an
-  operator label without authenticating it. Neither interface has per-user
-  roles, and the database is not tamper-proof.
+- Local accounts and roles authenticate CLI/web operations. Audit hashes detect
+  unaccompanied edits, but privileged database owners can rewrite the database.
 - No model is downloaded and no training is performed. Device selection and
   training remain deferred until the model purpose, hardware constraints, and
   an approved dataset are established.
 
 ## 11. Verification status and known gaps
 
-Focused tests cover the task store, CLI persistence, web routes, browser CSRF,
-and web decision-token behavior, in addition to the existing principles tests.
-Exact test results are recorded in `CHANGELOG.md` after execution.
+Focused tests cover migrations, durable workflow decisions, task persistence,
+audit tampering/concurrency, web session roles, CSRF, authority copies, and
+principle behavior. Exact execution results are recorded in `CHANGELOG.md`.
 
-Not implemented: task execution, remote deployment identity management/TLS,
-cryptographic audit sealing, cross-process persistence for the separate
-hypothesis-analysis workflow, or automated enforcement of the AI behavioral
-requirements.
+Not implemented: task execution, external identity-provider integration,
+cryptographic signatures/external audit checkpoints, browser UI for the
+hypothesis workflow, persistence for the legacy analysis workflow, or
+automated enforcement of the AI behavioral requirements.
