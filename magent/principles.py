@@ -210,9 +210,30 @@ class PrinciplesChecker:
             compliance: mapping of principle name to whether it is met.
             notes: optional per-principle notes/evidence for non-compliant items.
         """
+        if not isinstance(compliance, dict):
+            raise TypeError("compliance must be a mapping of principle names to bools")
+        unknown = set(compliance) - set(PRINCIPLE_ORDER)
+        if unknown:
+            raise ValueError(f"Unknown compliance keys: {sorted(unknown)}")
+        missing = set(PRINCIPLE_ORDER) - set(compliance)
+        if missing:
+            raise ValueError(f"Missing compliance keys: {sorted(missing)}")
+        for principle, raw in compliance.items():
+            if not isinstance(raw, bool):
+                raise ValueError(f"Compliance value for {principle} must be bool")
+        if notes is not None:
+            if not isinstance(notes, dict):
+                raise TypeError("notes must map principle names to strings")
+            unknown_notes = set(notes) - set(PRINCIPLE_ORDER)
+            if unknown_notes:
+                raise ValueError(f"Unknown notes keys: {sorted(unknown_notes)}")
+            for principle, note in notes.items():
+                if not isinstance(note, str):
+                    raise ValueError(f"Note for {principle} must be a string")
+
         review = PrinciplesReview(passed=True, compliance=dict(compliance))
         for principle in PRINCIPLE_ORDER:
-            is_compliant = bool(compliance.get(principle, False))
+            is_compliant = compliance[principle]
             if is_compliant:
                 review.mark_compliant(principle)
                 continue

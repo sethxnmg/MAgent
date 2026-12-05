@@ -82,19 +82,27 @@ No model is bundled with MAgent; the operator selects and runs a model independe
 
 ---
 
-## 7. Items Not Completed in This Environment
+## 7. Current Status and Research Gates
 
-### Item 7a: Download selected model
-**Cannot be performed.** No Python interpreter is installed, no GPU is available, and model files range from ~2.5 GB (small) to 40+ GB (large). Download requires:
-1. A machine meeting at least the "Entry" tier above (8 GB RAM minimum)
-2. Ollama/LM Studio/llama.cpp installed
-3. Sufficient disk storage and network bandwidth
+The current implementation priority is the task CLI, web app, and single
+SQLite-backed container. The model/device tables above are preliminary sizing
+notes, not verified recommendations: no sources were indexed for a specific
+purchase decision, and no model has been selected or tested on target hardware.
 
-### Item 7b: Define and run training cycles
-**Cannot be performed.** MAgent is an inference-time verification framework, not a model-training system. Training cycles (fine-tuning SFT/DPO/RFT) require:
-1. GPU with sufficient VRAM (typically 16–24 GB+ for small model fine-tuning)
-2. ML framework (PyTorch, transformers, peft/trl)
-3. Curated training datasets
-4. Significant compute time and storage
+### Model download
 
-MAgent's role is **verification of model outputs**, not model training. Training is outside the current project scope.
+No model has been selected or downloaded. Before selecting one, confirm:
+
+1. The specific model task and required quality (for example, summarization,
+   classification, or open-ended assistance).
+2. The target device's RAM/VRAM, operating system, budget, and acceptable latency.
+3. Model license, privacy requirements, context length, runtime, and storage.
+4. Current official model and runtime documentation, with sources and dates
+   recorded in this file.
+
+### Training
+
+No training cycle has been run. The user has not supplied an approved dataset.
+Do not download or use training material until dataset ownership, permission,
+privacy, quality, and evaluation criteria are reviewed and approved. Training
+configuration, results, and follow-up improvements remain future work.

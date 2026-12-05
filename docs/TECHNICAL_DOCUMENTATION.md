@@ -620,26 +620,28 @@ Command groups:
 - `terms` prints the A–F information registry.
 - `audit` prints audit entries.
 - `status` prints hypothesis status and evidence summary.
+- `task submit|list|show|approve|stop|reject|complete|feedback` operates on
+  the persistent SQLite task store and does not call `_framework()`.
 
 `main()`
 
 - Parses arguments.
-- Selects a handler from `COMMAND_HANDLERS`.
+- Selects an analysis handler from `COMMAND_HANDLERS` or a task handler from
+  `TASK_COMMAND_HANDLERS`.
 - Converts `KeyError` and `ValueError` into stderr errors with a nonzero exit.
 
 CLI state limitation:
 
-- `_framework()` creates new state for every CLI process.
-- Therefore separate CLI invocations do not share hypotheses, evidence,
-  conclusions, or audit entries. `approve` cannot approve a conclusion created
-  by an earlier `present`; it receives an empty authority gate. `audit` and
-  `status` likewise report only the fresh process's empty state.
+- `_framework()` creates new state for every analysis CLI process.
+- Separate analysis invocations do not share hypotheses, evidence, conclusions,
+  or audit entries. The separate `task` command group persists its records in
+  SQLite across invocations.
 - `expand_and_classify_research()`, `withdraw_conclusion()`, and
   `list_blocked_actions()` are not CLI subcommands.
-- A persistent storage/service layer would be required for cross-process state;
-  none is included.
+- A persistent storage/service layer is not included for the hypothesis-analysis
+  workflow; SQLite is used only for the task-request interface.
 
-## 5. Test file
+## 5. Test files
 
 ### 5.1 `test_principles.py`
 
@@ -668,6 +670,20 @@ Scope limitation:
 - Principle checks validate the explicit-review mechanism and source alignment,
   not whether generated assistant responses actually comply.
 
+### 5.2 `test_tasks.py`
+
+Exercises the SQLite store and task CLI using temporary files. It checks initial
+pending state, persistence across store instances, valid and invalid state
+transitions, stopped-task reapproval, attributed feedback/events, validation,
+missing IDs, and a submit-then-approve CLI sequence.
+
+### 5.3 `test_task_web.py`
+
+Exercises the Flask test client against a temporary SQLite database. It covers
+task creation, feedback, authenticated approval, persistence across app
+instances, refusal when approval is not configured, and CSRF rejection for
+browser forms.
+
 ## 6. Documentation files
 
 ### `docs/AGENT_REQUIREMENTS.md`
@@ -694,6 +710,15 @@ versioning behavior, human responsibilities, and verification boundaries.
 
 This file. It provides file-by-file code and architecture documentation.
 
+### `Dockerfile`, `compose.yaml`, `.dockerignore`, and `.gitignore`
+
+The Dockerfile builds the optional web runtime, creates a non-root application
+user, and exposes port 8000 with a `/healthz` probe. Compose runs one app
+container, requires an approval token, persists `/data` in a named volume, binds
+to host loopback, and applies container hardening settings. The ignore files
+exclude local environments, secrets, SQLite data, caches, Git metadata, and
+build outputs from their respective contexts.
+
 ## 7. Generated and environment files
 
 ### `magent.egg-info/`
@@ -711,8 +736,9 @@ Files present in this repository snapshot:
   `magent = magent.cli:main`.
 - `top_level.txt` — generated list of top-level import packages (`magent`).
 
-Other environment artifacts such as `.venv/` or `__pycache__/` may be generated
-locally, but they are not source files in the listed repository snapshot.
+Other environment artifacts such as `.venv/`, `__pycache__/`, and the local
+SQLite database may be generated locally, but are runtime data rather than
+source files.
 
 ## 8. End-to-end execution flows
 
@@ -772,7 +798,7 @@ Spec A–E entries
   -> INFORMATION_OPERATION_ORDER
   -> INFORMATION_TERM_REGISTRY
   -> PrinciplesChecker.term_registry()
-  -> CLI `magent terms` or web `GET /principles/requirements`
+  -> CLI `magent terms`
 ```
 
 F remains unassigned.

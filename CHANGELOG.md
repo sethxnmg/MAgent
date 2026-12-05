@@ -40,16 +40,18 @@ Strict adherence review identified and corrected three categories of unspecified
 
 Aligned code with the latest `spec.json`:
 - `purpose` updated to "affect team dynamics... preserving human authority over decisions... strictly adhering to stated project objectives".
-- `principles` reduced to exactly the two supplied principles (`supportive_response_boundaries`, `educational_feedback_and_corrective_action`) with verbatim refined requirement text.
-- Removed `emotional_and_evidentiary_separation` and `non_escalatory_reasoning` (not present in the spec).
-- Rewrote `test_principles.py` to test only spec-backed behavior.
+- `principles` aligned to the four supplied principle groups (`supportive_response_boundaries`, `educational_feedback_and_corrective_action`, `emotional_and_evidentiary_separation`, `non_escalatory_reasoning`) with verbatim requirement text from `spec.json`.
+- `information_terms_for_generating_content` (Select/Apply/Configure/Structure/Generate, A–F terms) is spec-backed and exposed via `PrinciplesChecker`.
+- Rewrote `test_principles.py` to test all four spec-backed principle groups.
 
-### Web interface pass (2026-12-05)
+### Access-control hardening pass (2026-12-05)
 
-- Added `magent/web.py` — Flask application exposing REST endpoints for task submission (`/tasks/define`, `/tasks/<id>/evidence`, `/tasks/<id>/findings`), workflow operations (`/evaluate`, `/compare`, `/document`, `/present`), human feedback (`/conclusions/<id>/approve|reject|withdraw`), and read endpoints (`/tasks/<id>/status`, `/conclusions/<id>`, `/audit`, `/principles/requirements`, `/principles/review`).
-- Added `flask>=3.0` as an optional `[project.optional-dependencies] web` extra in `pyproject.toml`.
-- Registered `magent-web = "magent.web:create_app"` console script.
-- `__init__.py` optionally exports `create_app` (guarded by try/except so the core package works without Flask).
+- `magent/web.py`: gated task listing, task details, task submission, and feedback (HTML forms and JSON API) behind the same operator credentials used for approval decisions, closing unauthenticated read/write access.
+- `magent/web.py`: recorded the authenticated operator as `requester`/`author` on submissions and feedback instead of an unverified form field.
+- `magent/evidence.py`: enforced unique evidence/finding IDs, validated evidence type and stance, and validated that evidence references exist and belong to the referencing hypothesis (`EvidenceMapError`).
+- `magent/governance.py`: `AuditTrail.entries()` now returns copies instead of references to internal entries.
+- `magent/authority.py`: rejection and withdrawal now record `rejected_by`/`rejected_at` and `withdrawn_by`/`withdrawn_at` separately from approval attribution.
+- `magent/workflow.py`: enforced step-ordering prerequisites (a hypothesis must complete step N-1 before entering step N).
 
 ### Persistent task workflow and container runtime (2026-12-05)
 

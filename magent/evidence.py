@@ -11,6 +11,7 @@ verification checks, and conclusions.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -137,24 +138,62 @@ class EvidenceMap:
         self._evidence_gaps: Dict[str, List[str]] = {}
 
     def add_evidence(self, item: EvidenceItem) -> None:
-        if item.id in self._evidence:
-            raise EvidenceMapError(f"Duplicate evidence id: {item.id}")
-        if item.evidence_type not in VALID_EVIDENCE_TYPES:
-            raise EvidenceMapError(f"Invalid evidence type: {item.evidence_type}")
-        if item.stance not in VALID_STANCES:
-            raise EvidenceMapError(f"Invalid stance: {item.stance}")
-        self._evidence[item.id] = item
-        self._hypothesis_evidence.setdefault(item.hypothesis_id, []).append(item.id)
+        self.add_evidence_batch([item])
+
+    def add_evidence_batch(self, items: List[EvidenceItem]) -> None:
+        """Validate a complete evidence batch before changing the map."""
+        batch_ids: set = set()
+        for item in items:
+            if not isinstance(item.id, str) or not item.id.strip():
+                raise EvidenceMapError("Evidence id must be a non-empty string.")
+            if not isinstance(item.hypothesis_id, str) or not item.hypothesis_id.strip():
+                raise EvidenceMapError("Evidence hypothesis id must be a non-empty string.")
+            if not isinstance(item.content, str) or not item.content.strip():
+                raise EvidenceMapError(f"Evidence {item.id} must have non-empty content.")
+            if item.id in self._evidence or item.id in batch_ids:
+                raise EvidenceMapError(f"Duplicate evidence id: {item.id}")
+            if item.evidence_type not in VALID_EVIDENCE_TYPES:
+                raise EvidenceMapError(f"Invalid evidence type: {item.evidence_type}")
+            if item.stance not in VALID_STANCES:
+                raise EvidenceMapError(f"Invalid stance: {item.stance}")
+            if not isinstance(item.verified, bool):
+                raise EvidenceMapError(f"Evidence {item.id} verified must be bool.")
+            batch_ids.add(item.id)
+
+        for item in items:
+            self._evidence[item.id] = copy.deepcopy(item)
+            self._hypothesis_evidence.setdefault(item.hypothesis_id, []).append(item.id)
 
     def add_finding(self, finding: Finding) -> None:
-        if finding.id in self._findings:
-            raise EvidenceMapError(f"Duplicate finding id: {finding.id}")
-        if finding.finding_type not in VALID_FINDING_TYPES:
-            raise EvidenceMapError(f"Invalid finding type: {finding.finding_type}")
-        for ref in finding.evidence_refs:
-            self.validate_evidence_reference(finding.hypothesis_id, ref)
-        self._findings[finding.id] = finding
-        self._hypothesis_findings.setdefault(finding.hypothesis_id, []).append(finding.id)
+        self.add_finding_batch([finding])
+
+    def add_finding_batch(self, findings: List[Finding]) -> None:
+        """Validate all finding IDs and evidence references before insertion."""
+        batch_ids: set = set()
+        for finding in findings:
+            if not isinstance(finding.id, str) or not finding.id.strip():
+                raise EvidenceMapError("Finding id must be a non-empty string.")
+            if not isinstance(finding.hypothesis_id, str) or not finding.hypothesis_id.strip():
+                raise EvidenceMapError("Finding hypothesis id must be a non-empty string.")
+            if not isinstance(finding.content, str) or not finding.content.strip():
+                raise EvidenceMapError(f"Finding {finding.id} must have non-empty content.")
+            if finding.id in self._findings or finding.id in batch_ids:
+                raise EvidenceMapError(f"Duplicate finding id: {finding.id}")
+            if finding.finding_type not in VALID_FINDING_TYPES:
+                raise EvidenceMapError(f"Invalid finding type: {finding.finding_type}")
+            if not isinstance(finding.verified, bool):
+                raise EvidenceMapError(f"Finding {finding.id} verified must be bool.")
+            if len(finding.evidence_refs) != len(set(finding.evidence_refs)):
+                raise EvidenceMapError(f"Finding {finding.id} has duplicate evidence references.")
+            for ref in finding.evidence_refs:
+                self.validate_evidence_reference(finding.hypothesis_id, ref)
+            batch_ids.add(finding.id)
+
+        for finding in findings:
+            self._findings[finding.id] = copy.deepcopy(finding)
+            self._hypothesis_findings.setdefault(finding.hypothesis_id, []).append(
+                finding.id
+            )
 
     def validate_evidence_reference(self, hypothesis_id: str, evidence_id: str) -> None:
         """Validate that an evidence reference exists and belongs to the hypothesis."""
@@ -168,20 +207,22 @@ class EvidenceMap:
             )
 
     def get_evidence(self, item_id: str) -> Optional[EvidenceItem]:
-        return self._evidence.get(item_id)
+        item = self._evidence.get(item_id)
+        return copy.deepcopy(item) if item is not None else None
 
     def get_finding(self, finding_id: str) -> Optional[Finding]:
-        return self._findings.get(finding_id)
+        finding = self._findings.get(finding_id)
+        return copy.deepcopy(finding) if finding is not None else None
 
     def evidence_for_hypothesis(self, hypothesis_id: str) -> List[EvidenceItem]:
         return [
-            self._evidence[eid]
+            copy.deepcopy(self._evidence[eid])
             for eid in self._hypothesis_evidence.get(hypothesis_id, [])
         ]
 
     def findings_for_hypothesis(self, hypothesis_id: str) -> List[Finding]:
         return [
-            self._findings[fid]
+            copy.deepcopy(self._findings[fid])
             for fid in self._hypothesis_findings.get(hypothesis_id, [])
         ]
 
@@ -196,7 +237,9 @@ class EvidenceMap:
 
     def record_evidence_gap(self, hypothesis_id: str, gap: str) -> None:
         """Document missing information and preserve uncertainty."""
-        self._evidence_gaps.setdefault(hypothesis_id, []).append(gap)
+        if not hypothesis_id.strip() or not gap.strip():
+            raise EvidenceMapError("Hypothesis id and evidence gap are required.")
+        self._evidence_gaps.setdefault(hypothesis_id, []).append(gap.strip())
 
     def evidence_gaps(self, hypothesis_id: str) -> List[str]:
         return list(self._evidence_gaps.get(hypothesis_id, []))

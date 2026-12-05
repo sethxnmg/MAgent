@@ -42,7 +42,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - **Effect and limit:** These are behavioral requirements, not executable safety controls in the current package. Human review remains necessary.
 
 ### S10. Persistent task approval boundary
-- **Mechanism:** New requests begin at `pending_approval`. SQLite transactions enforce the documented status transitions and write the status change and event together. Web approval routes require a configured shared token and record the Basic-auth username; browser forms require CSRF tokens.
+- **Mechanism:** New requests begin at `pending_approval`. SQLite transactions enforce the documented status transitions and write the status change and event together. Web routes require the configured shared token via HTTP Basic authentication: approval/rejection/stop/completion were already token-gated, and task listing, task details, task submission, and feedback are now token-gated as well. Browser forms require CSRF tokens; the recorded operator username is recorded as requester/author.
 - **Effect and limit:** Approval changes stored workflow state only. There is no executor connected to approvals, so the app does not carry out the submitted action. The shared token is not per-user identity management, the CLI trusts its local operator input, and database owners can edit or delete the file directly. SQLite history is not cryptographically immutable.
 - **Deployment boundary:** The web server binds to loopback by default and Compose publishes only on host loopback. Do not expose it on an untrusted network without TLS, stronger identity/access management, and operational review.
 

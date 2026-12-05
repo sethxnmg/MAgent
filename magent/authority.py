@@ -10,6 +10,7 @@ explicitly with human operators.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -87,6 +88,9 @@ class AuthorityGate:
         self._role = "Assistive and non-authoritative analysis and verification system."
         self._blocked_actions: List[Dict[str, Any]] = []
 
+    def _clone(self, conclusion: ConsequentialConclusion) -> ConsequentialConclusion:
+        return copy.deepcopy(conclusion)
+
     @property
     def role(self) -> str:
         return self._role
@@ -105,6 +109,10 @@ class AuthorityGate:
         The conclusion is NOT released. It awaits human approval via
         approve_conclusion().
         """
+        if not conclusion_id.strip() or not hypothesis_id.strip() or not content.strip():
+            raise ValueError("Conclusion id, hypothesis id, and content are required.")
+        if conclusion_id in self._conclusions:
+            raise ValueError(f"Conclusion id already exists: {conclusion_id}")
         conclusion = ConsequentialConclusion(
             id=conclusion_id,
             hypothesis_id=hypothesis_id,
@@ -115,7 +123,7 @@ class AuthorityGate:
             metadata=dict(metadata or {}),
         )
         self._conclusions[conclusion_id] = conclusion
-        return conclusion
+        return self._clone(conclusion)
 
     def approve_conclusion(self, conclusion_id: str, operator: str) -> ConsequentialConclusion:
         """Human operator approves a pending conclusion.
@@ -123,6 +131,8 @@ class AuthorityGate:
         Raises ValueError if the conclusion does not exist, is not pending,
         or is already approved/rejected/withdrawn.
         """
+        if not operator.strip():
+            raise ValueError("A human operator identity is required.")
         conclusion = self._conclusions.get(conclusion_id)
         if conclusion is None:
             raise ValueError(f"Unknown conclusion id: {conclusion_id}")
@@ -133,10 +143,12 @@ class AuthorityGate:
         conclusion.status = "approved"
         conclusion.approved_by = operator
         conclusion.approved_at = utc_now()
-        return conclusion
+        return self._clone(conclusion)
 
     def reject_conclusion(self, conclusion_id: str, operator: str) -> ConsequentialConclusion:
         """Human operator rejects a pending conclusion."""
+        if not operator.strip():
+            raise ValueError("A human operator identity is required.")
         conclusion = self._conclusions.get(conclusion_id)
         if conclusion is None:
             raise ValueError(f"Unknown conclusion id: {conclusion_id}")
@@ -147,10 +159,12 @@ class AuthorityGate:
         conclusion.status = "rejected"
         conclusion.rejected_by = operator
         conclusion.rejected_at = utc_now()
-        return conclusion
+        return self._clone(conclusion)
 
     def withdraw_conclusion(self, conclusion_id: str, operator: str) -> ConsequentialConclusion:
         """Human operator withdraws an approved conclusion (non-destructive)."""
+        if not operator.strip():
+            raise ValueError("A human operator identity is required.")
         conclusion = self._conclusions.get(conclusion_id)
         if conclusion is None:
             raise ValueError(f"Unknown conclusion id: {conclusion_id}")
@@ -161,23 +175,28 @@ class AuthorityGate:
         conclusion.status = "withdrawn"
         conclusion.withdrawn_by = operator
         conclusion.withdrawn_at = utc_now()
-        return conclusion
+        return self._clone(conclusion)
 
     def get_conclusion(self, conclusion_id: str) -> Optional[ConsequentialConclusion]:
-        return self._conclusions.get(conclusion_id)
+        conclusion = self._conclusions.get(conclusion_id)
+        return self._clone(conclusion) if conclusion is not None else None
 
     def list_conclusions(self) -> List[ConsequentialConclusion]:
-        return list(self._conclusions.values())
+        return [self._clone(c) for c in self._conclusions.values()]
 
     def pending_conclusions(self) -> List[ConsequentialConclusion]:
-        return [c for c in self._conclusions.values() if c.status == "pending"]
+        return [
+            self._clone(c)
+            for c in self._conclusions.values()
+            if c.status == "pending"
+        ]
 
     def is_release_blocked(self, conclusion_id: str) -> bool:
         """Return True if a consequential conclusion cannot be autonomously released."""
         conclusion = self._conclusions.get(conclusion_id)
         if conclusion is None:
             return True
-        return conclusion.status != "approved"
+        return self._clone(conclusion).status != "approved"
 
     def block_autonomous_action(self, action: str, reason: str) -> Dict[str, Any]:
         """Record an autonomous action that was blocked by the authority gate.
@@ -194,4 +213,4 @@ class AuthorityGate:
         return entry
 
     def list_blocked_actions(self) -> List[Dict[str, Any]]:
-        return list(self._blocked_actions)
+        return copy.deepcopy(self._blocked_actions)

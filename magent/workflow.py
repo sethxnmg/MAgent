@@ -19,6 +19,7 @@ prematurely to a single narrative.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -80,6 +81,7 @@ class HypothesisVerificationWorkflow:
         self._hypotheses: Dict[str, Hypothesis] = {}
         self._records: List[VerificationRecord] = []
         self._step_completed: Dict[str, set] = {}
+        self._research: Dict[str, Dict[str, Any]] = {}
 
     # ---- Step 1: Define alternatives -------------------------------------
 
@@ -94,6 +96,19 @@ class HypothesisVerificationWorkflow:
         tags: Optional[List[str]] = None,
     ) -> Hypothesis:
         """Record each hypothesis separately with boundaries, objective, scope."""
+        if not hypothesis_id.strip():
+            raise ValueError("Hypothesis id is required.")
+        if hypothesis_id in self._hypotheses:
+            raise ValueError(f"Hypothesis id already exists: {hypothesis_id}")
+        for field_name, value in (
+            ("name", name),
+            ("description", description),
+            ("boundaries", boundaries),
+            ("objective", objective),
+            ("scope", scope),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string.")
         hyp = Hypothesis(
             id=hypothesis_id,
             name=name,
@@ -120,13 +135,14 @@ class HypothesisVerificationWorkflow:
                 },
             )
         )
-        return hyp
+        return copy.deepcopy(hyp)
 
     def get_hypothesis(self, hypothesis_id: str) -> Optional[Hypothesis]:
-        return self._hypotheses.get(hypothesis_id)
+        hypothesis = self._hypotheses.get(hypothesis_id)
+        return copy.deepcopy(hypothesis) if hypothesis is not None else None
 
     def list_hypotheses(self) -> List[Hypothesis]:
-        return list(self._hypotheses.values())
+        return copy.deepcopy(list(self._hypotheses.values()))
 
     # ---- Step 2: Expand and classify research ----------------------------
 
@@ -139,6 +155,15 @@ class HypothesisVerificationWorkflow:
         """Formulate queries, identify sources, classify for technical accuracy."""
         hyp = self._require(hypothesis_id)
         self._require_previous_step(hypothesis_id, WorkflowStep.EXPAND_AND_CLASSIFY_RESEARCH)
+        self._require_step_not_complete(
+            hypothesis_id, WorkflowStep.EXPAND_AND_CLASSIFY_RESEARCH
+        )
+        if not isinstance(queries, list) or any(
+            not isinstance(query, str) or not query.strip() for query in queries
+        ):
+            raise ValueError("Research queries must be a list of non-empty strings.")
+        if not isinstance(sources, list):
+            raise ValueError("Research sources must be a list.")
         hyp.status = HypothesisStatus.RESEARCHING
         hyp.touch()
         indexed: List[SourceIndex] = []
@@ -150,6 +175,10 @@ class HypothesisVerificationWorkflow:
                 limitations=src.get("limitations", ""),
             )
             indexed.append(index)
+        self._research[hypothesis_id] = {
+            "queries": list(queries),
+            "sources": [source.to_dict() for source in indexed],
+        }
         self._step_completed.setdefault(hypothesis_id, set()).add(
             WorkflowStep.EXPAND_AND_CLASSIFY_RESEARCH
         )
@@ -161,7 +190,7 @@ class HypothesisVerificationWorkflow:
                 detail={"queries": queries, "sources_count": len(sources)},
             )
         )
-        return indexed
+        return copy.deepcopy(indexed)
 
     # ---- Step 3: Index evidence ------------------------------------------
 
@@ -174,17 +203,19 @@ class HypothesisVerificationWorkflow:
         map supporting and non-confirming evidence (counteracts confirmation bias)."""
         hyp = self._require(hypothesis_id)
         self._require_previous_step(hypothesis_id, WorkflowStep.INDEX_EVIDENCE)
-        hyp.status = HypothesisStatus.INDEXED
-        hyp.touch()
+        self._require_step_not_complete(hypothesis_id, WorkflowStep.INDEX_EVIDENCE)
         created: List[EvidenceItem] = []
         for item in items:
-            source = SourceIndex(
-                provenance=item.get("source", {}).get("provenance", ""),
-                methodology=item.get("source", {}).get("methodology", ""),
-                relevance=item.get("source", {}).get("relevance", ""),
-                timestamp=item.get("source", {}).get("timestamp", ""),
-                limitations=item.get("source", {}).get("limitations", ""),
-            )
+            source_kwargs = {
+                "provenance": item.get("source", {}).get("provenance", ""),
+                "methodology": item.get("source", {}).get("methodology", ""),
+                "relevance": item.get("source", {}).get("relevance", ""),
+                "limitations": item.get("source", {}).get("limitations", ""),
+            }
+            ts = item.get("source", {}).get("timestamp")
+            if ts:
+                source_kwargs["timestamp"] = ts
+            source = SourceIndex(**source_kwargs)
             evidence = EvidenceItem(
                 id=item["id"],
                 hypothesis_id=hypothesis_id,
@@ -194,8 +225,10 @@ class HypothesisVerificationWorkflow:
                 stance=item.get("stance", "supporting"),  # supporting | non_confirming
                 verified=item.get("verified", False),
             )
-            self.evidence.add_evidence(evidence)
             created.append(evidence)
+        self.evidence.add_evidence_batch(created)
+        hyp.status = HypothesisStatus.INDEXED
+        hyp.touch()
         self._step_completed.setdefault(hypothesis_id, set()).add(
             WorkflowStep.INDEX_EVIDENCE
         )
@@ -207,7 +240,7 @@ class HypothesisVerificationWorkflow:
                 detail={"evidence_count": len(created)},
             )
         )
-        return created
+        return copy.deepcopy(created)
 
     # ---- Step 4: Evaluate alternatives -----------------------------------
 
@@ -218,10 +251,14 @@ class HypothesisVerificationWorkflow:
     ) -> Dict[str, Dict[str, Any]]:
         """Check logical consistency, calculations, evidence alignment,
         counterarguments, potential selection bias, structural integrity."""
-        results: Dict[str, Dict[str, Any]] = {}
+        if not hypothesis_ids or len(hypothesis_ids) != len(set(hypothesis_ids)):
+            raise ValueError("Provide one or more unique hypothesis ids.")
         for hid in hypothesis_ids:
             self._require(hid)
             self._require_previous_step(hid, WorkflowStep.EVALUATE_ALTERNATIVES)
+            self._require_step_not_complete(hid, WorkflowStep.EVALUATE_ALTERNATIVES)
+        results: Dict[str, Dict[str, Any]] = {}
+        for hid in hypothesis_ids:
             hyp = self._require(hid)
             hyp.status = HypothesisStatus.EVALUATED
             hyp.touch()
@@ -235,7 +272,9 @@ class HypothesisVerificationWorkflow:
                 "supporting_count": len(supporting),
                 "non_confirming_count": len(non_confirming),
                 "counterarguments": [],
-                "selection_bias_risk": "low" if non_confirming else "high",
+                "selection_bias_risk": (
+                    "unassessed" if non_confirming else "insufficient"
+                ),
                 "structural_integrity": "unchecked",
                 "checks": list(checks or []),
             }
@@ -275,6 +314,14 @@ class HypothesisVerificationWorkflow:
             "practical_utility",
             "operational_risk",
         ]
+        if not hypothesis_ids or len(hypothesis_ids) != len(set(hypothesis_ids)):
+            raise ValueError("Provide one or more unique hypothesis ids.")
+        if not criteria or any(not isinstance(item, str) or not item.strip() for item in criteria):
+            raise ValueError("Comparison criteria must be non-empty strings.")
+        for hid in hypothesis_ids:
+            self._require(hid)
+            self._require_previous_step(hid, WorkflowStep.COMPARE_IN_PARALLEL)
+            self._require_step_not_complete(hid, WorkflowStep.COMPARE_IN_PARALLEL)
         comparison: Dict[str, Any] = {
             "criteria": list(criteria),
             "hypotheses": {},
@@ -282,8 +329,6 @@ class HypothesisVerificationWorkflow:
             "conclusion": None,
         }
         for hid in hypothesis_ids:
-            self._require(hid)
-            self._require_previous_step(hid, WorkflowStep.COMPARE_IN_PARALLEL)
             hyp = self._require(hid)
             summary = self.evidence.summary(hid)
             comparison["hypotheses"][hid] = {
@@ -327,6 +372,9 @@ class HypothesisVerificationWorkflow:
         scope changes, evidence gaps, and open questions."""
         hyp = self._require(hypothesis_id)
         self._require_previous_step(hypothesis_id, WorkflowStep.DOCUMENT_REASONING)
+        self._require_step_not_complete(hypothesis_id, WorkflowStep.DOCUMENT_REASONING)
+        if not decision.strip() or not rationale.strip():
+            raise ValueError("Decision and rationale are required.")
         hyp.status = HypothesisStatus.DOCUMENTED
         hyp.touch()
         gaps = self.evidence.evidence_gaps(hypothesis_id)
@@ -373,6 +421,16 @@ class HypothesisVerificationWorkflow:
         for human review and approval. Does NOT autonomously release."""
         hyp = self._require(hypothesis_id)
         self._require_previous_step(hypothesis_id, WorkflowStep.PRESENT_FOR_HUMAN_REVIEW)
+        self._require_step_not_complete(
+            hypothesis_id, WorkflowStep.PRESENT_FOR_HUMAN_REVIEW
+        )
+        if supported_by is not None:
+            if len(supported_by) != len(set(supported_by)):
+                raise ValueError("Supported evidence references must be unique.")
+            for evidence_id in supported_by:
+                self.evidence.validate_evidence_reference(hypothesis_id, evidence_id)
+        if not conclusion_content.strip():
+            raise ValueError("Conclusion content is required.")
         hyp.status = HypothesisStatus.REVIEWING
         hyp.touch()
         conclusion_id = f"conclusion-{hypothesis_id}"
@@ -419,6 +477,12 @@ class HypothesisVerificationWorkflow:
             raise ValueError(
                 f"Step {step - 1} must be complete before step {step} for "
                 f"hypothesis {hypothesis_id}"
+            )
+
+    def _require_step_not_complete(self, hypothesis_id: str, step: int) -> None:
+        if self.is_step_complete(hypothesis_id, step):
+            raise ValueError(
+                f"Step {step} is already complete for hypothesis {hypothesis_id}"
             )
 
     def completed_steps(self, hypothesis_id: str) -> List[int]:
