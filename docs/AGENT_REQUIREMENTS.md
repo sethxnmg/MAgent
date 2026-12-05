@@ -19,7 +19,10 @@ Provide an assistive, non-authoritative verification agent framework that evalua
 - Do not make or release consequential decisions autonomously.
 - Complete requested work within scope and applicable safety boundaries.
 
-**Implementation requirement:** Any consequential conclusion must enter a `pending` state and require explicit human approval before release. The agent must expose a gate that blocks autonomous release.
+**Implementation requirement:** Persistent consequential conclusions enter a
+`pending` state and require an authenticated human decision before they can be
+marked approved. No external release path or task executor is implemented; the
+legacy in-memory gate is a business-rule model, not an external control.
 
 **Control-space boundary:** The legacy `AuthorityGate` remains an in-memory model, not an authentication boundary or external release controller. Persistent workflows use authenticated SQLite accounts, role/object checks, exact-version conclusion decisions, and an audit chain. Approval records a decision only; no external release or task execution is connected.
 
@@ -160,8 +163,13 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - Users/operators provide a scoped objective, hypothesis alternatives, evidence and its provenance, findings, uncertainty, and any explicit principle compliance determination.
 - Users/operators inspect evidence summaries, pending checks, and gaps before relying on output.
 - Only an authenticated reviewer or administrator can decide task requests or conclusions. Local accounts use PBKDF2 password hashes and web sessions; role and object checks are applied. The web app requires HTTPS through a configured trusted proxy when public mode is enabled.
-- Task users provide a title, request, requester, objective, and scope; they may append feedback and inspect persisted event history.
-- The original hypothesis-analysis CLI is stateless between invocations. The separate task CLI and web app persist task records in SQLite.
+- Task users provide a title, request, objective, and scope; the authenticated
+  account supplies requester identity. They may append feedback and inspect
+  persisted event history subject to role/object access.
+- Legacy top-level hypothesis-analysis commands are stateless between
+  invocations. Authenticated task and hypothesis workflow CLI commands persist
+  their records in shared SQLite; the web app currently persists task records
+  only.
 
 ## 12. Interface requirements
 
@@ -172,16 +180,25 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - The legacy analysis commands do not persist hypothesis state between invocations. Task records, decisions, feedback, and events do persist.
 
 **Persistent task request requirements:**
-- A submission records a non-empty title, request text, requester, objective, and scope and begins in `pending_approval`.
+- A submission records a non-empty title, request text, authenticated requester
+  identity, objective, and scope and begins in `pending_approval`.
 - Only an authenticated reviewer/admin decision can move a task to `approved`; every decision records the account attribution, timestamp, reason, and event.
 - `stop` must prevent further progression until a human explicitly reapproves the stopped request. Rejected and completed tasks are terminal.
 - Feedback is attributed and appended to the request history.
-- Browser writes require session-bound CSRF protection. Authenticated sessions are role-scoped; the local web app binds to loopback by default.
+- All state-changing web requests, including JSON API requests, require
+  session-bound CSRF protection. Authenticated sessions are role-scoped; the
+  local web app binds to loopback by default.
 - Approval is a recorded authorization state only. The system does not execute requests or trigger external side effects.
 - The SQLite event history is durable for the configured database path and hash-chain verifiable, but not tamper-proof against a database owner. The CLI authenticates local accounts; never claim an event is immutable against privileged database access.
 
 **Current Python API (exported from package unless stated otherwise):**
-- `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`, `INFORMATION_OPERATION_ORDER`, `INFORMATION_TERM_REGISTRY`.
+- `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `EvidenceMapError`,
+  `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`,
+  `AuditEntry`, `Hypothesis`, `HypothesisStatus`,
+  `HypothesisVerificationWorkflow`, `WorkflowStep`, `WorkflowStore`,
+  `WorkflowStoreError`, `PrinciplesChecker`, `PrinciplesReview`,
+  `ReviewFinding`, `ReviewSeverity`, `INFORMATION_OPERATION_ORDER`,
+  `INFORMATION_TERM_REGISTRY`, and optional `create_app`.
 - `VersionedRecord` is defined in `magent.governance` but is not re-exported from the top-level `magent` package. `withdraw_conclusion()` and `list_blocked_actions()` are methods, not CLI subcommands.
 
 ## 12.1 Information terminology requirements

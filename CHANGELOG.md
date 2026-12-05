@@ -70,6 +70,23 @@ Aligned code with the latest `spec.json`:
 - Added regression coverage for authentication and impersonation boundaries, persistence across CLI runs, migrations/rollback, exact-hash decisions, tampering/concurrent writes, defensive copies, and version history.
 - Reconciled `TECHNICAL_DOCUMENTATION.md` and `SYSTEM_LOG.md` with the implemented design and recorded only observed verification.
 
+### Documentation inventory and accuracy pass (2026-12-05)
+
+- Expanded the technical guide's architecture/dependency map and accounted for
+  tracked source, tests, documentation, build/runtime configuration, planning
+  artifact, license, and generated package metadata. Local environments and
+  build outputs are explicitly outside the tracked design inventory.
+- Corrected stale descriptions of the immutable in-memory audit snapshots,
+  defensive version copies, evidence validation, conclusion-ID handling,
+  authenticated task attribution, CSRF requirements for JSON writes, and
+  actual web login/API routes.
+- Clarified that system history is based on available repository records, not
+  a guaranteed complete operational log. Persistent workflow remains separate
+  from legacy process-local analysis; privileged database owners can still
+  rewrite the audit chain.
+- Aligned capability, safety, and agent-requirements language with the
+  implemented authenticated workflows and current limitations.
+
 ### Verification results (2026-12-05)
 
 - `python -m unittest discover -v`: **32 tests passed**.

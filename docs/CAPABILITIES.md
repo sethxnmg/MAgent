@@ -56,7 +56,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
    - Reject retaliation and harmful or disruptive behavior.
    - Focus on learning, practical boundaries, and future outcomes.
 
-**Supplementary constructs (now in spec.json `information_terms_for_generating_content`):** `INFORMATION_OPERATION_ORDER` (Select, Apply, Configure, Structure, Generate) and `INFORMATION_TERM_REGISTRY` (A–F terms) are spec-backed, exposed via `PrinciplesChecker.term_registry()` and `PrinciplesChecker.validate_operation_sequence()`, and through the `magent-web` `terms`-style endpoints.
+**Supplementary constructs (now in spec.json `information_terms_for_generating_content`):** `INFORMATION_OPERATION_ORDER` (Select, Apply, Configure, Structure, Generate) and `INFORMATION_TERM_REGISTRY` (A–F terms) are spec-backed and exposed via `PrinciplesChecker.term_registry()`, `PrinciplesChecker.validate_operation_sequence()`, and the CLI `magent terms` command. The web app does not expose a terms endpoint.
 
 ## 3. Mitigation of Cognitive and Selection Bias (`research_and_planning`, `hypothesis_verification_workflow`)
 
@@ -97,14 +97,22 @@ hypothesis.
 **Capability:** Offers both legacy in-memory records and a persistent SQLite audit chain for task/workflow mutations.
 
 **Features:**
-- `AuditTrail.append(entry)` / `log(action, actor, target, detail)` — adds entries through the provided API. Append-only by convention; entries are not made immutable by Python.
+- `AuditTrail.append(entry)` / `log(action, actor, target, detail)` — adds
+  immutable `AuditEntry` snapshots through the API. Nested detail is recursively
+  read-only and `to_dict()` returns detached data.
 - `AuditTrail.entries()`, `entries_for_target(target)`, `entries_by_action(action)`, `export()` — audit trail query and export.
-- `VersionedRecord` — append-style versioning: `add_version(data, actor)` adds a version preserving prior versions; `current()` / `history()` expose the trail.
+- `VersionedRecord` — append-style versioning: `add_version(data, actor)` adds a
+  deep-copied version preserving prior versions; `current()` / `history()`
+  return copies of the stored data.
 - `AuditEntry` — entry_id, action, actor, target, detail, timestamp.
 - Persistent audit events include sequence, authenticated actor, action, target, detail, timestamp, previous hash, and event hash. `magent audit-verify` checks the chain.
 - Conclusion revisions are append-only and decisions store the exact version and SHA-256 content hash.
 
-**Boundary:** Hash chaining detects unaccompanied edits, missing events, and reordering. A database owner can rewrite records and recompute hashes; use externally stored checkpoints for stronger tamper evidence.
+**Boundary:** Legacy `AuditTrail` is process-local and its snapshots are
+immutable through the public object API, but the trail is not durable or
+cryptographically signed. Persistent hash chaining detects unaccompanied edits,
+missing events, and reordering. A database owner can rewrite records and
+recompute hashes; use externally stored checkpoints for stronger tamper evidence.
 
 ## 6. Web Interface (`magent.web`, optional Flask dependency)
 
@@ -118,7 +126,7 @@ The web app currently exposes task pages and APIs, not workflow pages.
   human controls.
 - `POST /tasks` and `POST /tasks/<id>/feedback` — create requests and feedback.
 - `POST /tasks/<id>/{approve,stop,reject,complete}` — human state transitions;
-  browser forms require CSRF tokens.
+  browser forms require session-bound CSRF tokens.
 
 **JSON API:**
 - `GET /api/tasks[?status=...]` and `GET /api/tasks/<id>` — list and retrieve.
@@ -127,12 +135,14 @@ The web app currently exposes task pages and APIs, not workflow pages.
 - `POST /api/tasks/<id>/{approve,stop,reject,complete}` — human decisions,
   gated by the authenticated session and reviewer/admin role. The session user
   is recorded as the decision actor.
+- All state-changing JSON requests require the session CSRF token in
+  `X-CSRF-Token`; `GET /api/csrf` provides the token.
 - `GET /healthz` — health check.
 
 Local SQLite accounts use PBKDF2 password hashes. Requesters can access their
-own records; reviewers/admins can access all. Browser writes require CSRF
-tokens. The server binds to loopback by default; Compose publishes only on host
-loopback. Public mode requires a trusted HTTPS proxy.
+own records; reviewers/admins can access all. Browser and JSON writes require
+session-bound CSRF tokens. The server binds to loopback by default; Compose
+publishes only on host loopback. Public mode requires a trusted HTTPS proxy.
 
 ## 7. Persistent Task Requests and Feedback
 

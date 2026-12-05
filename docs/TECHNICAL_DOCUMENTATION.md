@@ -22,23 +22,20 @@ spec.json
    v
 README / requirements / capability documents
 
-CLI (magent.cli)
-   |
-   v
-HypothesisVerificationWorkflow
-   |--------------|---------------|----------------|
-   v              v               v                v
-AuthorityGate  EvidenceMap     AuditTrail    PrinciplesChecker
-   |              |               |                |
-   v              v               v                v
-Conclusion     Evidence/       AuditEntry       PrinciplesReview
-data model     Finding data    VersionedRecord  / term registry
-                models
+Legacy CLI / Python API
+   -> HypothesisVerificationWorkflow
+      -> AuthorityGate, EvidenceMap, AuditTrail, PrinciplesChecker
+
+Authenticated CLI (user/task/workflow) and web task desk
+   -> TaskStore / WorkflowStore
+      -> shared schema + local accounts + audit hash chain (SQLite)
+      -> task records / workflow evidence / conclusion versions / decisions
 ```
 
 Core relationships:
 
-- `magent.cli` parses commands and creates one in-memory workflow instance.
+- Legacy `magent.cli` analysis commands create a process-local workflow
+  instance; persistent command groups use the shared SQLite stores.
 - `HypothesisVerificationWorkflow` coordinates all operational steps.
 - `AuthorityGate` owns proposed conclusions and permits status changes only
   through human operator methods.
@@ -55,6 +52,15 @@ Core relationships:
   chain. Task decisions and conclusion decisions remain separate types.
 - The legacy `AuditTrail` remains in-memory; persistent mutations use
   sequence-numbered, SHA-256-linked SQLite audit events.
+
+| Component | Depends on / uses | Purpose |
+|---|---|---|
+| `cli.py` legacy handlers | `workflow.py`, `authority.py`, `evidence.py`, `governance.py`, `principles.py` | Process-local compatibility workflow |
+| `cli.py` persistent handlers | `tasks.py`, `workflow_store.py` | Authenticated user, task, and hypothesis commands |
+| `tasks.py` | `schema.py`, SQLite | Accounts, tasks, decisions, feedback, shared audit events |
+| `workflow_store.py` | `tasks.py`, `schema.py`, SQLite | Authenticated hypothesis/evidence/conclusion persistence |
+| `web.py` | Flask, `tasks.py`, templates | Authenticated task UI/API; does not expose hypothesis workflow routes |
+| `principles.py` | `spec.json` as mirrored requirements | Explicit compliance review and information-term registry |
 
 ## 3. Repository file inventory
 
@@ -119,18 +125,20 @@ Provides the primary repository overview and usage guide.
 
 Core sections:
 
-- System identity and specification summary.
-- The five operational mechanisms.
-- Installation and CLI examples.
-- Workflow step sequence.
-- Python API example.
-- Design notes and documentation links.
+- Install and account/role setup.
+- Persistent hypothesis research, evidence attestation, and conclusion
+  decisions.
+- Persistent task submission and review.
+- Web app and single-container runtime setup.
+- Legacy in-memory analysis commands and audit limits.
+- Links to the technical guide, requirements, safety, capability, system log,
+  hardware research, and changelog.
 
 Interactions:
 
 - References public modules and CLI commands implemented under `magent/`.
 - Links detailed files under `docs/`.
-- The README is packaging metadata through `pyproject.toml`.
+- `pyproject.toml` uses the README as long-description package metadata.
 
 ### 3.4 `CHANGELOG.md`
 
@@ -241,8 +249,8 @@ Internal state:
 
 Core blocks:
 
-- `propose_conclusion()` creates or replaces the entry for a conclusion ID with
-  `status="pending"`; reusing an ID replaces the prior object in the gate's map.
+- `propose_conclusion()` creates a `pending` entry; reusing an existing ID
+  raises `ValueError` rather than replacing the prior record.
 - `approve_conclusion()` accepts only a pending conclusion and a human operator
   identifier.
 - `reject_conclusion()` accepts only a pending conclusion.
@@ -331,8 +339,14 @@ Maintains in-memory indexes:
 
 Core operations:
 
-- `add_evidence()` and `add_finding()` register records.
-- `get_*()` and `*_for_hypothesis()` perform lookups.
+- `add_evidence()` and `add_finding()` validate and register records; batch
+  variants validate the full batch before inserting.
+- Evidence and finding IDs must be unique and non-empty; evidence stance/type
+  and finding type are restricted to supported values.
+- Finding references must exist and belong to the same hypothesis; duplicate
+  references are rejected.
+- `get_*()` and `*_for_hypothesis()` perform lookups and return defensive
+  copies.
 - `findings_by_type()` filters by category.
 - `record_evidence_gap()` preserves missing information.
 - `evidence_gaps()` and `unverified_findings()` expose uncertainty.
@@ -352,27 +366,27 @@ Implements mechanism 5: auditability and traceability.
 
 `AuditEntry`
 
-Mutable dataclass fields:
+Frozen dataclass fields:
 
 - `entry_id`
 - `action`
 - `actor`
 - `target`
-- `detail`
+- `detail` (recursively frozen; serialization thaws a detached copy)
 - `timestamp`
 
 `to_dict()` produces an export representation.
 
 `VersionedRecord`
 
-Stores prior versions in `_versions`-style list behavior:
+Stores prior versions in its `versions` list:
 
 - `key` identifies the record.
 - `versions` contains timestamped, actor-attributed snapshots.
 - `current_version` increments for each append.
 - `add_version()` copies input data into a new version.
 - `current()` returns the latest version.
-- `history()` returns a shallow copy list of entries.
+- `history()` and `current()` return deep copies; input data is copied on append.
 
 `AuditTrail`
 
@@ -393,10 +407,11 @@ Limitations:
 
 - It is in-memory and process-local.
 - It does not write to disk or an external audit database.
-- It does not cryptographically sign or immutably seal entries.
 - Audit entries are frozen and nested `detail` values are recursively
   read-only. Exported dictionaries are detached copies. "Append-only" still
   applies only to the in-memory API; it is not persistent storage.
+- The frozen entries are not cryptographically signed; a process owner can
+  still discard or replace in-memory state.
 
 Interactions:
 
@@ -752,6 +767,14 @@ copies from `AuthorityGate`.
 
 ## 6. Documentation files
 
+### `.kilo/plans/1796506986146-magent-corrective-spec.md`
+
+Tracked design-planning artifact that records corrective priorities, proposed
+implementation sequence, validation targets, risks, and the original open
+questions. It documents planning history; it is not runtime behavior or an
+active task queue. Current requirements and implementation status are described
+by `spec.json` and the documentation referenced below.
+
 ### `docs/AGENT_REQUIREMENTS.md`
 
 Translates `spec.json` into requirement IDs and acceptance criteria for role,
@@ -781,6 +804,11 @@ This file. It provides file-by-file code and architecture documentation.
 Records the local-model device research and the reasons that model selection,
 download, and training are deferred. It is not a runtime dependency or a model
 configuration file.
+
+### `LICENSE`
+
+Contains the repository's MIT license text. Package metadata declares the same
+license; this file does not affect runtime behavior.
 
 ### `Dockerfile`, `compose.yaml`, `.dockerignore`, and `.gitignore`
 
@@ -813,6 +841,10 @@ Files present in this repository snapshot:
 Other environment artifacts such as `.venv/`, `__pycache__/`, and the local
 SQLite database may be generated locally, but are runtime data rather than
 source files.
+
+The tracked `.kilo` planning artifact is documented with the documentation
+files above. The virtual environment and build output are intentionally not
+treated as source/design files.
 
 ## 8. End-to-end execution flows
 
@@ -940,7 +972,10 @@ Provides the standard-library SQLite persistence layer.
 - `_connect()` configures `sqlite3.Row`, foreign keys, busy timeout, and full
   synchronous writes.
 - Account operations bootstrap the first admin, create/disable accounts, and
-  authenticate PBKDF2-HMAC-SHA256 password hashes.
+  authenticate PBKDF2-HMAC-SHA256 password hashes (310,000 iterations in the
+  current implementation). Failed login attempts are counted per username;
+  authentication is refused after ten failures in the preceding 15 minutes.
+  This is not a general request-rate limiter.
 - `_required_text()` validates required text and field-specific maximum lengths.
 - `submit()` creates a `pending_approval` record and `submitted` event.
 - `transition()` uses an immediate transaction to validate the old status,
@@ -991,8 +1026,12 @@ module import time.
   `MAGENT_TRUSTED_PROXY_CIDRS`, `MAGENT_HOST`, `MAGENT_PORT`, and
   `MAGENT_DB_PATH`; the default host is `127.0.0.1` and the default port is
   `8000`. An admin is bootstrapped from environment variables only when no
-  accounts exist.
-- Browser POST forms require a session-bound CSRF token. JSON endpoints use the
+  accounts exist. If `MAGENT_SESSION_SECRET` is omitted, a random process
+  secret is generated; sessions will not survive an application restart.
+  Production and container deployments should configure a stable secret.
+- All state-changing browser and JSON requests require a session-bound CSRF
+  token. Browser forms submit `_csrf_token`; JSON callers obtain a token from
+  `GET /api/csrf` and submit it in `X-CSRF-Token`. JSON endpoints use the
   `/api/` prefix and require JSON request bodies.
 - Local account login establishes a session identity. Reviewer/admin roles
   control decisions; requester records are object-scoped. The account ID and
@@ -1054,11 +1093,6 @@ copy/version-history behavior.
 
 The named volume survives `docker compose down`; `docker compose down -v`
 removes it and its stored task database.
-
-### `LICENSE`
-
-Contains the repository's MIT license text. Package metadata declares the same
-license; this file does not affect runtime behavior.
 
 ## 10. State, dependencies, and boundaries
 

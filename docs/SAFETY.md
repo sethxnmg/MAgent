@@ -42,7 +42,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - **Effect and limit:** These are behavioral requirements, not executable safety controls in the current package. Human review remains necessary.
 
 ### S10. Persistent task approval and identity boundary
-- **Mechanism:** Task requests begin at `pending_approval`. SQLite transactions record transitions in both `human_decisions` and the audit chain. CLI and web use local accounts; task reads/writes are role- and object-scoped. Web forms use CSRF protection and per-user sessions. Public mode requires a trusted proxy address and HTTPS forwarding header.
+- **Mechanism:** Task requests begin at `pending_approval`. SQLite transactions record transitions in both `human_decisions` and the audit chain. CLI and web use local accounts; task reads/writes are role- and object-scoped. Web forms and JSON mutations use per-user sessions and CSRF protection. Failed logins are temporarily throttled per username. Public mode requires a trusted proxy address and HTTPS forwarding header.
 - **Effect and limit:** Approval changes stored workflow state only. There is no executor. Database owners can modify or delete the SQLite file; chain verification is tamper-evident only when checkpoints are kept separately.
 - **Deployment boundary:** The web server binds to loopback by default and Compose publishes only on host loopback. Public deployment additionally needs a properly configured TLS proxy and secret management.
 
@@ -61,7 +61,9 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 ### D4. Test coverage
 - `test_principles.py` covers all four registered principle groups, consistency with `spec.json`, explicit compliance assessment, and unknown-principle handling.
 - `test_tasks.py` covers SQLite persistence, state transitions, feedback/event recording, validation, and CLI use.
-- `test_task_web.py` covers the JSON API, approval authentication, persistence across app instances, disabled approval controls, and browser-form CSRF protection.
+- `test_task_web.py` covers session login, requester object access, reviewer
+  decisions, feedback attribution, public HTTPS-proxy checks, and browser-form
+  CSRF protection.
 - `test_schema_migrations.py` covers fresh schema creation, legacy task preservation, and rollback/retry behavior.
 - `test_workflow_store.py` covers workflow persistence, role/object authorization, evidence attestation, content/version-bound decisions, and authenticated CLI usage.
 - These tests do not automatically enforce agent behavior in generated responses or prove the database tamper-proof.
@@ -76,6 +78,9 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - Automated text scanning / keyword / regex violation detection.
 - An executor for approved task requests or any external action integration.
 - External identity-provider integration, multi-factor authentication, or protection against privileged database access.
-- Remote-safe deployment features such as TLS termination, rate limiting, or account lockout.
+- The app does not terminate TLS or provide general request rate limiting.
+  Failed login attempts are temporarily throttled per username after repeated
+  failures; this is not a substitute for deployment-level monitoring, MFA, or
+  external identity management.
 - Cloud database or external service integration.
 - Role-swapping or commander-mode functionality (explicitly prohibited by `agent_role_and_authority`).

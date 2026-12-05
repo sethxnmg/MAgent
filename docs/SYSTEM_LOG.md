@@ -17,8 +17,9 @@ The repository-level chronology is maintained in [`CHANGELOG.md`](../CHANGELOG.m
 7. **2026-12-05 — Persistent task workflow:** added a SQLite task store, persistent task CLI commands, HTML task desk and JSON API, authenticated human decisions, feedback/event history, and a single-container Docker Compose runtime.
 8. **2026-12-05 — Authentication and workflow hardening:** introduced local role-based accounts; versioned, atomic SQLite migrations; persistent hypothesis research/evidence/findings/conclusions; evidence attestations and exact-version/hash decisions; and a shared, verifiable audit chain. Added migration, access-control, persistence, audit-integrity, authority-copy, and version-history tests.
 9. **2026-12-05 — Documentation and verification reconciliation:** updated the technical guide, requirements, safety and capability descriptions to distinguish persistent workflow commands from legacy in-memory analysis. Full unittest discovery passed 32 tests; core and web package build/install checks succeeded.
+10. **2026-12-05 — Documentation inventory and accuracy pass:** mapped tracked project files and their dependencies; added the tracked planning artifact to the inventory; corrected stale audit, evidence, account-attribution, and web-route descriptions; and clarified that this log is based on available repository records rather than a complete operational log. This documentation-only pass did not rerun tests; the verification results above are from the preceding implementation validation.
 
-This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred.
+This chronology reflects changes recorded in the repository changelog and current documentation. It is not a substitute for version-control history and cannot establish that unrecorded past changes never occurred. Exact dates are those recorded in the available project records; they do not prove a complete operational timeline.
 
 ---
 
@@ -64,7 +65,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 8. **Legacy human approval/reject/withdraw (control + user boundary)** — `approve_conclusion`, `reject_conclusion`, and `withdraw_conclusion` change in-memory status and set operator/timestamp fields. This legacy API does not authenticate the operator or append persistent audit entries; returned conclusion objects are defensive copies. Persistent workflow decisions instead use authenticated roles, exact content hashes, and the SQLite audit chain.
 9. **Audit export (control)** — `AuditTrail.export()`, `entries_for_target()`, and `entries_by_action()` return detached snapshots from the current process. Audit entries are frozen and nested detail is read-only; these in-memory records are not persisted.
 10. **Principles review (control + user boundary)** — `PrinciplesChecker.assess(compliance)` / `review(text, compliance=None)` records caller-supplied compliance determinations; no text auto-detection occurs. With no compliance mapping, principles are flagged as unassessed.
-11. **Task request lifecycle (control + user boundary)** — `TaskStore.submit()` persists a request as `pending_approval`; `transition()` validates human-supplied approve/stop/reject/complete decisions and appends an event in the same SQLite transaction; `add_feedback()` appends attributed feedback and an event. A stopped request requires explicit reapproval. No executor is connected.
+11. **Task request lifecycle (control + user boundary)** — `TaskStore.submit()` persists a request as `pending_approval`; authenticated requester/reviewer/admin accounts are checked by role and object access. `transition()` records the verified actor's task decision and audit event in the same SQLite transaction; `add_feedback()` appends account-attributed feedback and an event. A stopped request requires explicit reapproval. No executor is connected.
 12. **Persistent hypothesis workflow (control + user boundary)** — authenticated workflow commands store sources, evidence, attestations, findings, steps, conclusion versions, human decisions, and audit events in the shared SQLite schema. Attestations bind evidence hashes; conclusion decisions bind the exact current version and content hash. This is separate from the legacy in-memory workflow.
 
 ### Control-space requirements
@@ -78,7 +79,7 @@ This chronology reflects changes recorded in the repository changelog and curren
 - **Output discipline:** keep work in the stated scope and disclose uncertainty. This is an agent/operator requirement, not an automatic output validator.
 
 ### Audit fields (per `AuditEntry`)
-- `entry_id`, `action`, `actor` (conventionally `"system"` or a human operator id; not validated), `target` (hypothesis/conclusion/workflow id), `detail`, `timestamp`.
+- `entry_id`, `action`, `actor` (required non-empty label, but not authenticated by the legacy in-memory API), `target` (hypothesis/conclusion/workflow id), `detail`, `timestamp`.
 
 ### Versioning model (append-style)
 - `VersionedRecord.add_version(data, actor)` appends a new version; prior versions are never overwritten or deleted. `current()` returns the latest; `history()` returns all versions.
@@ -99,8 +100,8 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent compare <hyp>...` | Compare hypotheses in parallel | Runs step 5; no forced conclusion; audit entry |
 | `magent document <hyp> <decision> <rationale> [--risk ...] [--scope-change ...] [--open-question ...]` | Document reasoning | Runs step 6; audit entry |
 | `magent present <hyp> <content> [--supported-by ...] [--uncertainty]` | Present conclusion for human review | Proposes `ConsequentialConclusion` in `pending`; step 7 complete; audit entry. NOT auto-released. |
-| `magent approve <conclusion_id> <operator>` | Human operator approves a pending conclusion | Sets status=`approved`, `approved_by`, `approved_at` |
-| `magent reject <conclusion_id> <operator>` | Human operator rejects a pending conclusion | Sets status=`rejected`, `approved_by`, `approved_at` |
+| `magent approve <conclusion_id> <operator>` | Legacy in-memory human approval | Sets status=`approved`, `approved_by`, `approved_at`; no account auth or cross-run persistence |
+| `magent reject <conclusion_id> <operator>` | Legacy in-memory human rejection | Sets status=`rejected`, `rejected_by`, `rejected_at`; no account auth or cross-run persistence |
 | `magent review <text>` | Prepare a principles review | No compliance mapping is accepted by the CLI; all four principle groups are flagged "not assessed" and the command exits nonzero |
 | `magent terms` | Show the registered information terms | Read-only output of A–F terminology registry |
 | `magent audit [target]` | Show audit trail | Read-only export of `AuditTrail` entries |
@@ -113,20 +114,22 @@ This chronology reflects changes recorded in the repository changelog and curren
 
 | Endpoint | Method | Purpose | Human decision boundary |
 |----------|--------|---------|------------------------|
-| `/login` | GET/POST | Authenticate a local account | Session identity |
-| `/logout` | POST | End the authenticated session | CSRF-protected |
-| `GET /` | Show submission form and recent task requests | Read-only | None |
-| `POST /tasks` | Submit a task request | Creates `pending_approval` record | CSRF token for browser form |
-| `GET /tasks/<id>` | Show task, feedback, and event history | Read-only | None |
-| `POST /tasks/<id>/feedback` | Add feedback | Appends feedback/event | CSRF token for browser form |
-| `GET /api/tasks[?status=...]` | List task requests | Read-only | None |
-| `POST /api/tasks` | Submit a task request | Creates `pending_approval` record | JSON body |
-| `GET /api/tasks/<id>` | Retrieve a task and history | Read-only | None |
-| `POST /api/tasks/<id>/feedback` | Add feedback | Appends feedback/event | JSON body |
-| `POST /api/tasks/<id>/approve` | Approve (GO) | Sets status to `approved` | Authenticated reviewer/admin; CSRF for browser forms |
-| `POST /api/tasks/<id>/stop` | Stop or pause | Sets status to `stopped` | Authenticated reviewer/admin; CSRF for browser forms |
-| `POST /api/tasks/<id>/reject` | Reject request | Sets status to `rejected` | Authenticated reviewer/admin; CSRF for browser forms |
-| `POST /api/tasks/<id>/complete` | Mark approved request complete | Sets status to `completed` | Authenticated reviewer/admin; CSRF for browser forms |
+| `/auth/login` | GET/POST | Authenticate a local account | Session identity; POST requires CSRF |
+| `/auth/logout` | POST | End the authenticated session | CSRF-protected |
+| `/api/login` | POST | Authenticate JSON API caller | Session identity; requires CSRF token from `/api/csrf` |
+| `/api/csrf` | GET | Create/obtain a session-bound CSRF token | Session bootstrap |
+| `GET /` | Show submission form and recent task requests | Read-only | Authenticated session; requester/reviewer/admin scope |
+| `POST /tasks` | Submit a task request | Creates `pending_approval` record | Session auth + form CSRF token |
+| `GET /tasks/<id>` | Show task, feedback, and event history | Read-only | Authenticated session + role/object access |
+| `POST /tasks/<id>/feedback` | Add feedback | Appends feedback/event | Session auth + form CSRF token |
+| `GET /api/tasks[?status=...]` | List task requests | Read-only | Authenticated session + role/object access |
+| `POST /api/tasks` | Submit a task request | Creates `pending_approval` record | JSON body + session auth + `X-CSRF-Token` |
+| `GET /api/tasks/<id>` | Retrieve a task and history | Read-only | Authenticated session + role/object access |
+| `POST /api/tasks/<id>/feedback` | Add feedback | Appends feedback/event | JSON body + session auth + `X-CSRF-Token` |
+| `POST /api/tasks/<id>/approve` and `POST /tasks/<id>/approve` | Approve (GO) | Sets status to `approved` | Authenticated reviewer/admin; JSON body or form + CSRF |
+| `POST /api/tasks/<id>/stop` and `POST /tasks/<id>/stop` | Stop or pause | Sets status to `stopped` | Authenticated reviewer/admin; JSON body or form + CSRF |
+| `POST /api/tasks/<id>/reject` and `POST /tasks/<id>/reject` | Reject request | Sets status to `rejected` | Authenticated reviewer/admin; JSON body or form + CSRF |
+| `POST /api/tasks/<id>/complete` and `POST /tasks/<id>/complete` | Mark approved request complete | Sets status to `completed` | Authenticated reviewer/admin; JSON body or form + CSRF |
 | `GET /healthz` | Container health check | Read-only | None |
 
 **State limitation:** Legacy top-level hypothesis-analysis commands remain process-local. The authenticated workflow and task command groups share SQLite persistence. The web task desk exposes task operations, not the hypothesis workflow. No approval connects to an executor.
@@ -137,8 +140,10 @@ This chronology reflects changes recorded in the repository changelog and curren
 - Provide supporting and non-confirming material when available, and identify evidence gaps and limitations.
 - Treat evaluation output as a checklist/heuristic, not as proof of logical consistency or technical correctness.
 - A human reviewer/admin is responsible for explicit approval; account identity and role are checked for persistent CLI and web operations.
-- Task requesters provide title, request text, objective, and scope. Requester identity and feedback author are derived from the authenticated account.
+- Task requesters provide title, request text, objective, and scope. The requester identity and feedback author are derived from the authenticated account.
 - CLI commands prompt for passwords; web browser forms use session-bound CSRF tokens. Public mode requires a trusted HTTPS proxy.
+- JSON API callers must obtain a CSRF token from `GET /api/csrf` and submit it
+  in the `X-CSRF-Token` header for state-changing requests.
 - A stopped task needs explicit reapproval to proceed. Approval records status only; it does not execute the task.
 - Review text against the published principle requirements and supply the compliance mapping explicitly; `magent review` without a mapping reports unassessed principles and exits nonzero.
 - Use the legacy Python API with shared objects only for process-local analysis. Use authenticated `magent workflow` commands for cross-run persistence.

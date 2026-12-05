@@ -190,9 +190,12 @@ magent-web
 ```
 
 The local server defaults to `127.0.0.1:8000`. Sign in with an account created
-in the shared SQLite database. Browser forms use CSRF tokens; task and workflow
-data routes require a session. Requesters see only their own records; reviewers
-and administrators can review all records.
+in the shared SQLite database. Task routes require a session, and requesters see
+only their own records; reviewers and administrators can review all records.
+All state-changing requests require session-bound CSRF protection. Browser
+forms include the token; JSON clients obtain one from `GET /api/csrf` and send
+it in the `X-CSRF-Token` header. The web app does not expose hypothesis
+workflow routes.
 
 For a public deployment, configure `MAGENT_PUBLIC_MODE=1`,
 `MAGENT_SESSION_SECRET`, and `MAGENT_TRUSTED_PROXY_CIDRS`. Requests are accepted
