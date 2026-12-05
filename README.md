@@ -84,16 +84,16 @@ Approval records authorization only: this release contains no task executor.
 ```powershell
 magent task submit --title "Review sources" --request "Compare these sources" --requester "educator" --objective "Prepare a source review" --scope "No external actions"
 magent task list
-mაგენტ task show <task-id>
-mაგენტ task approve <task-id> --operator "reviewer" --reason "Reviewed request"
-mაგენტ task stop <task-id> --operator "reviewer" --reason "Pause for clarification"
-mაგენტ task feedback <task-id> --author "educator" --message "Please include limitations"
+magent task show <task-id>
+magent task approve <task-id> --operator "reviewer" --reason "Reviewed request"
+magent task stop <task-id> --operator "reviewer" --reason "Pause for clarification"
+magent task feedback <task-id> --author "educator" --message "Please include limitations"
 ```
 
 `magent task reject` and `magent task complete` use the same
 `--operator`/`--reason` pattern. The default database is
-`~/.mაგენტ/tasks.sqlite3`; set `MAGENT_DB_PATH` or supply `--db` to choose another
-SQLite file. `mაგენტ task list --status pending_approval` filters by status.
+`~/.magent/tasks.sqlite3`; set `MAGENT_DB_PATH` or supply `--db` to choose another
+SQLite file. `magent task list --status pending_approval` filters by status.
 CLI operator names are descriptive input, not authenticated identities; run the
 CLI only as a trusted local user.
 
@@ -104,7 +104,7 @@ server binds to loopback by default:
 
 ```powershell
 $env:MAGENT_APPROVAL_TOKEN = "replace-with-a-long-random-secret"
-mაგენტ-web
+magent-web
 ```
 
 Open `http://127.0.0.1:8000`. The UI supports submissions, task details,
@@ -137,7 +137,7 @@ docker compose ps
 docker compose logs -f magent
 ```
 
-The named `mაგენტ_data` volume survives `docker compose down`; avoid
+The named `magent_data` volume survives `docker compose down`; avoid
 `docker compose down -v` unless you intend to delete the persisted task database.
 The container uses a non-root user, read-only root filesystem, dropped Linux
 capabilities, and `no-new-privileges`. Set `MAGENT_APPROVAL_TOKEN` before

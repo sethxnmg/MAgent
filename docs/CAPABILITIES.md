@@ -128,7 +128,7 @@ use requires additional authentication and TLS.
 
 `TaskStore` persists request details, human decisions, feedback, and events in
 SQLite. `MAGENT_DB_PATH` selects the shared database; the default is
-`~/.mაგენტ/tasks.sqlite3`.
+`~/.magent/tasks.sqlite3`.
 
 Allowed transitions are `pending_approval -> approved|stopped|rejected`,
 `approved -> stopped|completed`, and `stopped -> approved|rejected`. A stopped

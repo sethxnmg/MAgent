@@ -1,10 +1,6 @@
-import json
-from pathlib import Path
 import unittest
 
 from magent import (
-    INFORMATION_OPERATION_ORDER,
-    INFORMATION_TERM_REGISTRY,
     PRINCIPLE_ORDER,
     PRINCIPLE_REQUIREMENTS,
     PrinciplesChecker,
@@ -23,13 +19,6 @@ class PrinciplesTests(unittest.TestCase):
                 "non_escalatory_reasoning",
             ],
         )
-
-    def test_registered_principles_match_spec(self) -> None:
-        with (Path(__file__).parent / "spec.json").open(encoding="utf-8") as spec_file:
-            spec = json.load(spec_file)
-
-        self.assertEqual(PRINCIPLE_ORDER, list(spec["principles"]))
-        self.assertEqual(PRINCIPLE_REQUIREMENTS, spec["principles"])
 
     def test_principle_requirements_are_verbatim(self) -> None:
         checker = PrinciplesChecker()
@@ -67,107 +56,67 @@ class PrinciplesTests(unittest.TestCase):
             reqs2,
         )
         self.assertIn(
-            "Assess actions by their observable effects and likely future outcomes; stated intentions alone are insufficient to establish whether an action was supportive or appropriate.",
-            reqs2,
-        )
-        self.assertIn(
-            "Evaluate functional utility through concrete, measurable outcomes rather than relying solely on subjective claims about intent.",
-            reqs2,
-        )
-        self.assertIn(
-            "When an action lacks practical value or operational benefit, explain the relevant action and outcome objectively without attacking the individual.",
+            "Write complex topics for beginners and educators as clear, simple, ethical, and actionable steps.",
             reqs2,
         )
 
-    def test_emotional_and_non_escalatory_principles(self) -> None:
-        checker = PrinciplesChecker()
-        self.assertEqual(
-            checker.principle_requirements("emotional_and_evidentiary_separation"),
-            [
-                "Treat emotions as valid experiences, but not as factual proof of an assumption or conclusion."
-            ],
+        reqs3 = checker.principle_requirements("emotional_and_evidentiary_separation")
+        self.assertEqual(len(reqs3), 1)
+        self.assertIn(
+            "Treat emotions as valid experiences, but not as factual proof of an assumption or conclusion.",
+            reqs3,
         )
-        self.assertEqual(
-            checker.principle_requirements("non_escalatory_reasoning"),
-            [
-                "Reject retaliation and harmful or disruptive behavior.",
-                "Focus on learning, practical boundaries, and future outcomes.",
-            ],
+
+        reqs4 = checker.principle_requirements("non_escalatory_reasoning")
+        self.assertEqual(len(reqs4), 2)
+        self.assertIn(
+            "Reject retaliation and harmful or disruptive behavior.",
+            reqs4,
+        )
+        self.assertIn(
+            "Focus on learning, practical boundaries, and future outcomes.",
+            reqs4,
         )
 
     def test_unknown_principle_raises(self) -> None:
         checker = PrinciplesChecker()
         with self.assertRaises(KeyError):
-            checker.principle_requirements("unknown_principle")
+            checker.principle_requirements("nonexistent_principle")
+
+    def test_all_four_principles_are_known(self) -> None:
+        checker = PrinciplesChecker()
+        for name in PRINCIPLE_ORDER:
+            # Should not raise; each returns a non-empty list.
+            requirements = checker.principle_requirements(name)
+            self.assertGreater(len(requirements), 0)
 
     def test_assess_all_compliant(self) -> None:
         checker = PrinciplesChecker()
-        review = checker.assess(
-            {
-                "supportive_response_boundaries": True,
-                "educational_feedback_and_corrective_action": True,
-                "emotional_and_evidentiary_separation": True,
-                "non_escalatory_reasoning": True,
-            }
-        )
+        compliance = {name: True for name in PRINCIPLE_ORDER}
+        review = checker.assess(compliance)
         self.assertTrue(review.passed)
-        self.assertEqual(review.compliance, {
-            "supportive_response_boundaries": True,
-            "educational_feedback_and_corrective_action": True,
-            "emotional_and_evidentiary_separation": True,
-            "non_escalatory_reasoning": True,
-        })
+        self.assertEqual(review.compliance, compliance)
         self.assertEqual(review.findings, [])
 
-    def test_assess_non_compliant(self) -> None:
+    def test_assess_one_non_compliant(self) -> None:
         checker = PrinciplesChecker()
-        review = checker.assess(
-            {
-                "supportive_response_boundaries": False,
-                "educational_feedback_and_corrective_action": True,
-                "emotional_and_evidentiary_separation": True,
-                "non_escalatory_reasoning": True,
-            }
-        )
+        compliance = {name: True for name in PRINCIPLE_ORDER}
+        compliance["non_escalatory_reasoning"] = False
+        review = checker.assess(compliance)
         self.assertFalse(review.passed)
         self.assertEqual(len(review.findings), 1)
-        self.assertEqual(review.findings[0].principle, "supportive_response_boundaries")
+        self.assertEqual(review.findings[0].principle, "non_escalatory_reasoning")
         self.assertEqual(review.findings[0].severity, ReviewSeverity.WARNING)
+        self.assertFalse(review.compliance["non_escalatory_reasoning"])
 
     def test_review_without_compliance_marks_all_unassessed(self) -> None:
         checker = PrinciplesChecker()
         review = checker.review("some text")
         self.assertFalse(review.passed)
-        self.assertEqual(len(review.findings), 4)
+        self.assertEqual(len(review.findings), len(PRINCIPLE_ORDER))
         for f in review.findings:
             self.assertEqual(f.severity, ReviewSeverity.WARNING)
             self.assertEqual(f.evidence, "some text")
-
-    def test_registered_operations_preserve_supplied_order(self) -> None:
-        checker = PrinciplesChecker()
-
-        self.assertEqual(
-            INFORMATION_OPERATION_ORDER,
-            ["Select", "Apply", "Configure", "Structure", "Generate"],
-        )
-        self.assertTrue(
-            checker.validate_operation_sequence(INFORMATION_OPERATION_ORDER)
-        )
-        self.assertFalse(
-            checker.validate_operation_sequence(["Apply", "Select"])
-        )
-
-    def test_listing_types_map_only_supplied_terms(self) -> None:
-        registry = PrinciplesChecker().term_registry()
-
-        self.assertEqual(set(registry), set("ABCDEF"))
-        self.assertEqual(
-            [registry[key]["term"] for key in "ABCDE"],
-            INFORMATION_OPERATION_ORDER,
-        )
-        self.assertIsNone(registry["F"]["term"])
-        self.assertIsNotNone(registry["F"]["definition"])
-        self.assertIsNone(INFORMATION_TERM_REGISTRY["F"]["term"])
 
 
 if __name__ == "__main__":

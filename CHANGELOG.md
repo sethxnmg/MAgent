@@ -51,6 +51,14 @@ Aligned code with the latest `spec.json`:
 - Registered `magent-web = "magent.web:create_app"` console script.
 - `__init__.py` optionally exports `create_app` (guarded by try/except so the core package works without Flask).
 
+### Persistent task workflow and container runtime (2026-12-05)
+
+- Added a SQLite task store shared by `magent task` commands and the web app. Submissions begin in `pending_approval`; valid human transitions, feedback, and event history persist across invocations.
+- Replaced the earlier stateless web prototype with a task desk, HTML forms, JSON API, CSRF protection for browser forms, and token-gated human decisions. Operator identity remains a recorded username, not a verified user account.
+- Added a single-application Docker image and Compose service with a named persistent volume, loopback-only host binding, non-root execution, read-only root filesystem, dropped capabilities, and required approval-token configuration.
+- Added focused store/CLI and Flask integration tests.
+- No request executor was added; approval records a GO state only. Local-model selection and training remain deferred until purpose, device constraints, and an approved dataset are supplied.
+
 ### Verification status (environment limitation)
 
 No Python interpreter is installed in this environment (only Microsoft Store stubs). Execution, import, lint, typecheck, and unit tests have not been run. Validate with `pip install -e .` and `pip install magent[web]` once Python 3.9+ is available.

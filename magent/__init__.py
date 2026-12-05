@@ -44,6 +44,7 @@ __all__ = [
     "SourceIndex",
     "AuditTrail",
     "AuditEntry",
+    "EvidenceMapError",
     "Hypothesis",
     "HypothesisStatus",
     "INFORMATION_OPERATION_ORDER",

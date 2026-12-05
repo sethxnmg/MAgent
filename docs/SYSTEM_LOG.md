@@ -36,9 +36,9 @@ This chronology reflects changes recorded in the repository changelog and curren
 | `magent/cli.py` | `main()`, command handlers | Command-line interface |
 | `test_principles.py` | `PrinciplesTests` | Unit tests for principles |
 | `magent/tasks.py` | `TaskStore`, request/feedback/event records | SQLite-backed persistent task workflow and human state transitions |
-| `mაგენტ/web.py` | `create_app()`, `main()` | HTML task desk, JSON API, CSRF protection, operator-token checks |
-| `mაგენტ/templates/index.html` | Task form and request list | Browser task submissions and recent request overview |
-| `mაგენტ/templates/task_detail.html` | Request, control, feedback, and history views | Human decisions and task record details |
+| `magent/web.py` | `create_app()`, `main()` | HTML task desk, JSON API, CSRF protection, operator-token checks |
+| `magent/templates/index.html` | Task form and request list | Browser task submissions and recent request overview |
+| `magent/templates/task_detail.html` | Request, control, feedback, and history views | Human decisions and task record details |
 | `test_tasks.py` | `TaskStoreTests` | SQLite lifecycle and CLI persistence tests |
 | `test_task_web.py` | `TaskWebTests` | Web persistence, API, authentication, and CSRF tests |
 | `Dockerfile`, `compose.yaml` | Single application container and named SQLite volume | Local container runtime |
@@ -101,23 +101,21 @@ This chronology reflects changes recorded in the repository changelog and curren
 
 | Endpoint | Method | Purpose | Human decision boundary |
 |----------|--------|---------|------------------------|
-| `POST /tasks/define` | Submit a new hypothesis alternative | Step 1 | None |
-| `POST /tasks/<id>/evidence` | Index evidence for a hypothesis | Step 3 | None |
-| `POST /tasks/<id>/findings` | Add a labeled finding | Evidence mapping | None |
-| `POST /tasks/<id>/evaluate` | Evaluate alternatives | Step 4 | None |
-| `POST /tasks/compare` | Compare hypotheses in parallel | Step 5 | None |
-| `POST /tasks/<id>/document` | Document reasoning | Step 6 | None |
-| `POST /tasks/<id>/present` | Present conclusion for human review | Step 7 | Conclusion is `pending`, not auto-released |
-| `POST /conclusions/<id>/approve` | Human operator approves | Authority | Requires `operator` in body |
-| `POST /conclusions/<id>/reject` | Human operator rejects | Authority | Requires `operator` in body |
-| `POST /conclusions/<id>/withdraw` | Human operator withdraws | Authority | Requires `operator` in body |
-| `GET /tasks/<id>/status` | Query status + evidence summary | Read-only | None |
-| `GET /conclusions/<id>` | Query conclusion state | Read-only | None |
-| `GET /audit` | Export audit trail | Read-only | None |
-| `GET /principles/requirements` | Return principle requirements | Read-only | None |
-| `POST /principles/review` | Review text against principles | Query | Compliance mapping required for assessment |
+| `GET /` | Show submission form and recent task requests | Read-only | None |
+| `POST /tasks` | Submit a task request | Creates `pending_approval` record | CSRF token for browser form |
+| `GET /tasks/<id>` | Show task, feedback, and event history | Read-only | None |
+| `POST /tasks/<id>/feedback` | Add feedback | Appends feedback/event | CSRF token for browser form |
+| `GET /api/tasks[?status=...]` | List task requests | Read-only | None |
+| `POST /api/tasks` | Submit a task request | Creates `pending_approval` record | JSON body |
+| `GET /api/tasks/<id>` | Retrieve a task and history | Read-only | None |
+| `POST /api/tasks/<id>/feedback` | Add feedback | Appends feedback/event | JSON body |
+| `POST /api/tasks/<id>/approve` | Approve (GO) | Sets status to `approved` | Basic auth with configured token; username recorded |
+| `POST /api/tasks/<id>/stop` | Stop or pause | Sets status to `stopped` | Basic auth with configured token; username recorded |
+| `POST /api/tasks/<id>/reject` | Reject request | Sets status to `rejected` | Basic auth with configured token; username recorded |
+| `POST /api/tasks/<id>/complete` | Mark approved request complete | Sets status to `completed` | Basic auth with configured token; username recorded |
+| `GET /healthz` | Container health check | Read-only | None |
 
-**State limitation:** `_framework()` creates fresh workflow, authority, evidence, and audit objects for every CLI command and every web request. Invocations/requests do not share hypotheses, conclusions, or audit entries. For example, a later `magent approve` cannot approve a conclusion created by a previous `magent present`; it reports an unknown conclusion. `audit` and `status` cannot retrieve state created by previous invocations. There is no CLI or web persistence backend.
+**State limitation:** The hypothesis-analysis framework remains process-local; its hypotheses, conclusions, and audit entries are not persisted between commands or requests. The task CLI and web task desk share SQLite and persist their own request, feedback, decision, and event records. This does not connect approval to an executor.
 
 ### User-space requirements
 
@@ -125,8 +123,11 @@ This chronology reflects changes recorded in the repository changelog and curren
 - Provide supporting and non-confirming material when available, and identify evidence gaps and limitations.
 - Treat evaluation output as a checklist/heuristic, not as proof of logical consistency or technical correctness.
 - A human operator is responsible for an explicit approval decision. The operator string is caller-supplied and is not an authenticated identity.
+- Task requesters provide title, request text, requester, objective, and scope. Operators review the request and its feedback before deciding.
+- Web decision controls require the configured shared token; the username is recorded as an operator label, not a verified account identity. CLI operator labels are caller-supplied.
+- A stopped task needs explicit reapproval to proceed. Approval records status only; it does not execute the task.
 - Review text against the published principle requirements and supply the compliance mapping explicitly; `magent review` without a mapping reports unassessed principles and exits nonzero.
-- Use the Python API with shared objects for a stateful in-process workflow. Do not rely on separate CLI invocations to preserve state.
+- Use the Python API with shared objects for a stateful hypothesis-analysis workflow. Task requests instead persist in SQLite across CLI and web requests.
 
 ### Programmatic API (user space)
 
@@ -179,6 +180,6 @@ The Python API can share state while caller-owned objects remain in the same pro
 ## Log boundaries
 
 - **Included:** All module/class/function definitions, CLI commands, control-flow steps, audit fields, versioning model, and human-operator responsibilities as implemented in the repository.
-- **Runtime boundary:** This file is not an execution log. Runtime audit entries exist only if a workflow instance is used in-process and are lost at process exit. The CLI currently cannot persist or display records from earlier invocations.
-- **Verification boundary:** `CHANGELOG.md` records test and CLI verification claims from implementation work. The current test file covers principles and terminology, not complete CLI, authority, workflow, evidence, or governance behavior.
-- **Excluded by design:** No external services, databases, network calls, or third-party integrations are part of the control or user space.
+- **Runtime boundary:** This file is not an execution log. The hypothesis-analysis `AuditTrail` remains in-memory and is lost at process exit. Task requests, decisions, feedback, and events persist in the configured SQLite database; this history is not cryptographically immutable.
+- **Verification boundary:** `CHANGELOG.md` records test and CLI verification claims from implementation work. Tests cover principles, SQLite task transitions and CLI persistence, plus web API/authentication/CSRF behavior; they do not prove all requirements or tamper resistance.
+- **Excluded by design:** No autonomous task executor, cloud database, or external service integration is connected to the workflow.

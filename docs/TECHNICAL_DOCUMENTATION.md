@@ -2,11 +2,12 @@
 
 ## 1. System purpose
 
-MAgent is a Python 3.9+ standard-library framework for evaluating competing
-hypotheses and team-dynamic effects. It combines a 7-step verification workflow,
-human-controlled consequential decisions, evidence/assumption separation,
-append-only audit records, constructive-principles review, and a registered
-information-term sequence.
+MAgent is a Python 3.9+ framework for evaluating competing hypotheses and
+team-dynamic effects. The analysis framework and SQLite task store use the
+standard library; the optional web interface uses Flask and Waitress. The
+system combines a 7-step verification workflow, human-controlled consequential
+decisions, evidence/assumption separation, constructive-principles review, a
+registered information-term sequence, and a separate persistent task workflow.
 
 The governing specification is `spec.json`. Runtime code implements the
 mechanisms described there; it does not infer approvals, detect principle
@@ -45,6 +46,10 @@ Core relationships:
 - `PrinciplesChecker` exposes principle requirements and term definitions.
 - `Hypothesis` and `HypothesisStatus` represent workflow state.
 - `spec.json` supplies the normative data and requirements.
+- `TaskStore` persists task submissions, decisions, feedback, and events in
+  SQLite; the CLI task commands and web app share this store.
+- The task store is separate from the process-local hypothesis workflow and
+  its mutable in-memory `AuditTrail`.
 
 ## 3. Repository file inventory
 
@@ -58,13 +63,18 @@ Core sections:
 - `[project]` declares package name `magent`, version `0.1.0`, description,
   Python minimum version `>=3.9`, MIT license metadata, and discovery keywords.
 - `[project.scripts]` maps the `magent` console command to `magent.cli:main`.
+- `[project.scripts]` also maps `magent-web` to `magent.web:main`.
+- `[project.optional-dependencies]` defines Flask and Waitress under the `web`
+  extra.
 - `[tool.setuptools.packages.find]` selects `magent*` packages from the repository
   root.
+- `[tool.setuptools.package-data]` includes HTML templates in installed wheels.
 
 Interactions:
 
 - Package installation exposes `magent.cli.main` as the executable entry point.
-- No third-party runtime dependencies are declared.
+- Core runtime has no third-party dependencies. The optional web extra installs
+  Flask and Waitress.
 
 ### 3.2 `spec.json`
 
@@ -767,163 +777,160 @@ Spec A–E entries
 
 F remains unassigned.
 
-### 8.4 Web task-submission and feedback flow
+## 8.4 Persistent task-submission and feedback flow
 
 ```text
-POST /tasks/define
-  -> create Hypothesis (step 1)
-  -> append audit entry
-  -> return JSON (201)
-
-POST /tasks/<id>/evidence
-  -> create EvidenceItem (step 3)
-  -> add to EvidenceMap
-  -> return JSON (201)
-
-POST /tasks/<id>/present
-  -> create pending ConsequentialConclusion (step 7)
-  -> never set approved status
-  -> return JSON (202)
-
-POST /conclusions/<id>/approve
-  Body: { "operator": "alice" }
-  -> AuthorityGate.approve_conclusion()
-  -> status = approved, approved_by = "alice"
-  -> return JSON (200)
-
-GET /tasks/<id>/status
-  -> return Hypothesis status + EvidenceMap summary (200)
-
-GET /audit
-  -> return AuditTrail.export() (200)
+CLI: magent task submit         HTML: POST /tasks         JSON: POST /api/tasks
+               \                    |                         /
+                +-------------------+-------------------------+
+                                    |
+                                    v
+                         TaskStore.submit()
+                                    |
+                    SQLite task_requests + submitted event
+                                    |
+             pending_approval --human approve--> approved
+                    |                                |
+                    +--stop/reject                   +--stop/complete
+                    |
+                  stopped --fresh human approval--> approved
+                                    |
+                    feedback and decisions append events
 ```
 
-The web app follows the same stateless model as the CLI: each request builds a
-fresh in-memory framework instance, so state does not persist across requests.
+The task CLI and web app share the same configured database. The legacy
+hypothesis-analysis workflow remains separate and in-memory. Approval changes
+recorded task state only; no task executor is connected.
 
+## 9. File-by-file task and runtime additions
 
-## 9. State and persistence model
+### 9.1 `magent/tasks.py`
 
-The framework uses in-memory Python objects:
+Provides the standard-library SQLite persistence layer.
 
-- Workflows own hypothesis and record dictionaries.
-- Evidence maps own evidence/finding dictionaries.
-- Authority gates own conclusion dictionaries.
-- Audit trails own entries and version records.
+- Status constants and `_ALLOWED_TRANSITIONS` define the finite state machine.
+- `TaskStoreError` reports invalid request fields, statuses, and transitions;
+  `TaskNotFoundError` distinguishes missing task IDs.
+- `TaskFeedback`, `TaskEvent`, and `TaskRequest` are dataclasses with JSON-ready
+  `to_dict()` methods. A task response includes its feedback and event history.
+- `default_database_path()` reads `MAGENT_DB_PATH`; otherwise it selects
+  `~/.magent/tasks.sqlite3`.
+- `TaskStore.__init__()` creates the database parent directory and initializes
+  the `task_requests`, `task_feedback`, and `task_events` tables and indexes.
+  SQLite foreign keys and a bounded busy timeout are enabled on each connection.
+- `_required_text()` validates required text and field-specific maximum lengths.
+- `submit()` creates a `pending_approval` record and `submitted` event.
+- `transition()` uses an immediate transaction to validate the old status,
+  update the request, and append the event atomically. Stopped requests must be
+  explicitly reapproved; rejected and completed requests are terminal.
+- `add_feedback()` verifies the task exists, inserts the feedback, and appends
+  a related event in one transaction.
+- `get()` and `list()` retrieve task state and its associated history.
 
-Process boundaries do not persist state. A restart clears all data, and separate
-CLI invocations do not share workflow state. Durable storage would require a
-repository/database adapter and must preserve existing audit and authority rules.
+The event and feedback tables are append-only through this API, not protected
+against direct database edits. SQLite durability is not cryptographic audit
+integrity or a user-identity system.
 
-## 10. Verification and known gaps
+### 9.2 `magent/cli.py` task command group
 
-Verification recorded in `CHANGELOG.md` (not a claim that every subsystem has
-been tested):
+The existing hypothesis-analysis command handlers remain in-memory. The `task`
+subparser is a separate persistent interface:
 
-- 10 principles and terminology unittest cases pass after the requirements expansion.
-- The `magent terms` CLI command prints A–F registry data.
-- The package API exports the terminology constants and checker.
+- `submit` requires `--title`, `--request`, `--requester`, `--objective`, and
+  `--scope`.
+- `list` accepts optional `--status` and bounded `--limit`.
+- `show <task_id>` returns task details, feedback, and history.
+- `approve`, `stop`, `reject`, and `complete` require `--operator` and accept
+  an optional `--reason`.
+- `feedback <task_id>` requires `--author` and `--message`.
+- All subcommands accept `--db`; absent that option they use the shared default
+  database path.
 
-Not covered by the current implementation:
+Handlers use `TaskStore` and emit JSON to standard output. Validation errors
+are written to standard error and return a nonzero exit status.
 
-- Cross-process persistence.
-- Cryptographic audit sealing.
-- Authentication or authorization for operator identity.
-- Validation that conclusion-supported IDs exist in evidence.
-- Automated runtime loading/enforcement of `spec.json`.
-- Full test coverage for CLI, authority, evidence, workflow, and governance.
+### 9.3 `magent/web.py`
 
-The test module contains focused principles/terminology tests only. The project
-does not currently test the CLI's fresh-state limitation, persistence, full
-workflow behavior, operator authentication, or audit immutability.
+`create_app(database_path=None, approval_token=None)` creates a Flask app and
+injects a shared `TaskStore` into `app.extensions`. It does not create an app
+or database at module import time.
 
-### 4.9 `magent/web.py` — Web application (optional Flask dependency)
+- Configuration reads `MAGENT_APPROVAL_TOKEN`, `MAGENT_SESSION_SECRET`,
+  `MAGENT_HOST`, `MAGENT_PORT`, and `MAGENT_DB_PATH`; the default host is
+  `127.0.0.1` and the default port is `8000`.
+- Browser POST forms require a session-bound CSRF token. JSON endpoints use the
+  `/api/` prefix and require JSON request bodies.
+- Human decision routes require HTTP Basic authentication with the configured
+  shared token; the username is recorded as the operator label. With no token,
+  these routes return `503`. This does not provide per-user accounts.
+- HTML routes provide the task list, request detail, feedback, and human control
+  forms. JSON routes list, submit, retrieve, add feedback, and transition tasks.
+- `TaskNotFoundError` maps to HTTP 404. Invalid transition requests map to 409;
+  malformed submissions and feedback map to 400.
+- `main()` serves the app through Waitress, not Flask's development server.
+  `magent-web` is the package entry point.
 
-**Purpose:** Lightweight HTTP interface over the same verification framework,
-exposing task submission, workflow operations, and human feedback through REST
-endpoints. Requires `pip install magent[web]` (Flask >= 3.0).
+### 9.4 `magent/templates/index.html` and `task_detail.html`
 
-**Application factory:** `create_app()` builds a Flask app. Each request
-constructs a fresh in-memory `HypothesisVerificationWorkflow` (matching the
-CLI's stateless model); state does not persist across requests.
+`index.html` displays recent tasks and the submission form. `task_detail.html`
+shows request scope, status, last action, feedback, and event history, with
+status-appropriate GO/STOP/reject/complete controls. All browser POST forms
+include CSRF tokens. Approval buttons are disabled when no token is configured.
+Jinja autoescaping is retained for user-submitted text; no JavaScript or external
+assets are required.
 
-**Dependency injection helper:** `_framework()` constructs
-`AuthorityGate`, `EvidenceMap`, `AuditTrail`, `PrinciplesChecker`, and
-`HypothesisVerificationWorkflow`, then returns the workflow.
+### 9.5 `test_tasks.py` and `test_task_web.py`
 
-**Endpoint reference:**
+`test_tasks.py` uses temporary SQLite files to cover initial pending status,
+reopen/persistence behavior, transactionally recorded transitions, required
+reapproval, feedback history, invalid input, missing IDs, and CLI submit/approve
+across invocations.
 
-| Method | Path | Purpose | Workflow step |
-|--------|------|---------|---------------|
-| POST | `/tasks/define` | Submit a new hypothesis alternative | Step 1 |
-| POST | `/tasks/<id>/evidence` | Index evidence for a hypothesis | Step 3 |
-| POST | `/tasks/<id>/findings` | Add a labeled finding separated from source material | Evidence mapping |
-| POST | `/tasks/<id>/evaluate` | Run step 4 (evaluate alternatives) | Step 4 |
-| POST | `/tasks/compare` | Run step 5 (compare hypotheses in parallel) | Step 5 |
-| POST | `/tasks/<id>/document` | Run step 6 (document reasoning) | Step 6 |
-| POST | `/tasks/<id>/present` | Run step 7 (present conclusion for human review) | Step 7 |
-| POST | `/conclusions/<id>/approve` | Human operator approves a pending conclusion | Authority |
-| POST | `/conclusions/<id>/reject` | Human operator rejects a pending conclusion | Authority |
-| POST | `/conclusions/<id>/withdraw` | Human operator withdraws an approved conclusion | Authority |
-| GET | `/tasks/<id>/status` | Query workflow status and evidence summary | Query |
-| GET | `/conclusions/<id>` | Query a conclusion's current state | Query |
-| GET | `/audit` | Export the audit trail (read-only) | Query |
-| GET | `/principles/requirements` | Return verbatim principle requirement statements | Query |
-| POST | `/principles/review` | Review output text against constructive-communication principles | Query |
+`test_task_web.py` uses Flask's test client and temporary files to cover JSON
+submission, feedback, authenticated approval, persistence across app instances,
+refusal without a configured token, and CSRF rejection for browser forms.
 
-**Request/response:** All endpoints accept and return JSON. Missing required
-fields return HTTP 400. Invalid state transitions (e.g., approving a non-
-pending conclusion) return HTTP 409. Unknown resources return HTTP 404.
-Successful creates return HTTP 201; successful presents return HTTP 202 (the
-conclusion is pending, not released); successful queries return HTTP 200.
+### 9.6 `Dockerfile`, `compose.yaml`, `.dockerignore`, and `.gitignore`
 
-**Human feedback boundary:** Approve/reject/withdraw endpoints require an
-`operator` field in the request body. The web app does not authenticate the
-operator; it records the supplied identifier in the audit trail and
-conclusion metadata. Final release authority remains with the human operator
-and is not autonomously exercised by the web app.
+- `Dockerfile` builds a Python 3.12 slim image, installs the optional web extra,
+  runs as UID/GID 10001, uses a read-only root filesystem-compatible layout,
+  and serves on container port 8000. Health checks call `/healthz`.
+- `compose.yaml` starts one app container, requires `MAGENT_APPROVAL_TOKEN`,
+  mounts the named `magent_data` volume at `/data`, and binds host port 8000 to
+  `127.0.0.1` only. It drops Linux capabilities and enables
+  `no-new-privileges`.
+- `.dockerignore` excludes Git metadata, virtual environments, caches, database
+  files, and build outputs from the container build context.
+- `.gitignore` excludes local environments, secrets, generated bytecode,
+  SQLite files, and package build artifacts from version control.
 
-**Console script:** `magent-web = "magent.web:create_app"` runs the Flask
-development server on `127.0.0.1:5000` when invoked directly.
+The named volume survives `docker compose down`; `docker compose down -v`
+removes it and its stored task database.
 
-**Stateless model:** Each request builds a fresh framework instance. A
-conclusion created by one request is unavailable to a later approve request
-unless caller-owned objects are shared in the same process via the Python API.
+## 10. State, dependencies, and boundaries
 
-## 10. State and persistence model
+- The hypothesis-analysis framework and its `AuditTrail` are in-memory and
+  process-local. Separate analysis CLI invocations do not share hypotheses or
+  conclusions.
+- Task records, decisions, feedback, and task events persist in SQLite across
+  CLI invocations and web requests. The CLI and web interface use the same
+  database when configured with the same path.
+- The core and task store use the Python standard library. The web extra adds
+  Flask and Waitress. Setuptools is required to build/install the package.
+- The HTTP approval token is shared-secret authentication. The CLI accepts an
+  operator label without authenticating it. Neither interface has per-user
+  roles, and the database is not tamper-proof.
+- No model is downloaded and no training is performed. Device selection and
+  training remain deferred until the model purpose, hardware constraints, and
+  an approved dataset are established.
 
-The framework uses in-memory Python objects:
+## 11. Verification status and known gaps
 
-- Workflows own hypothesis and record dictionaries.
-- Evidence maps own evidence/finding dictionaries.
-- Authority gates own conclusion dictionaries.
-- Audit trails own entries and version records.
+Focused tests cover the task store, CLI persistence, web routes, browser CSRF,
+and web decision-token behavior, in addition to the existing principles tests.
+Exact test results are recorded in `CHANGELOG.md` after execution.
 
-Process boundaries do not persist state. A restart clears all data, and separate
-CLI invocations or web requests do not share workflow state. Durable storage
-would require a repository/database adapter and must preserve existing audit
-and authority rules.
-
-## 11. Verification and known gaps
-
-Verification recorded in `CHANGELOG.md` (not a claim that every subsystem has
-been tested):
-
-- Principles and terminology unittest cases pass after the requirements expansion.
-- The package API exports the terminology constants, checker, and (when Flask
-  is installed) `create_app`.
-
-Not covered by the current implementation:
-
-- Cross-process persistence.
-- Cryptographic audit sealing.
-- Authentication or authorization for operator identity.
-- Validation that conclusion-supported IDs exist in evidence.
-- Automated runtime loading/enforcement of `spec.json`.
-- Full test coverage for CLI, authority, evidence, workflow, governance, and web app.
-- Local model download, training, or inference integration.
-
-The test module contains focused principles/terminology tests only. The project
-does not currently test the CLI's fresh-state limitation, persistence, full
-workflow behavior, operator authentication, audit immutability, or web app
-endpoints.
+Not implemented: task execution, remote deployment identity management/TLS,
+cryptographic audit sealing, cross-process persistence for the separate
+hypothesis-analysis workflow, or automated enforcement of the AI behavioral
+requirements.
