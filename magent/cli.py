@@ -126,6 +126,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_review)
     p_review.add_argument("text")
 
+    # terms
+    p_terms = sub.add_parser("terms", help="Show registered information terminology.")
+    add_common(p_terms)
+
     # audit
     p_audit = sub.add_parser("audit", help="Show audit trail.")
     add_common(p_audit)
@@ -302,6 +306,11 @@ def cmd_review(args: argparse.Namespace) -> int:
     return 0 if review.passed else 1
 
 
+def cmd_terms(args: argparse.Namespace) -> int:
+    print(json.dumps(PrinciplesChecker().term_registry(), indent=2))
+    return 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     wf = _framework()
     entries = (
@@ -342,6 +351,7 @@ COMMAND_HANDLERS = {
     "approve": cmd_approve,
     "reject": cmd_reject,
     "review": cmd_review,
+    "terms": cmd_terms,
     "audit": cmd_audit,
     "status": cmd_status,
 }

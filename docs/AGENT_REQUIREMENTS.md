@@ -1,0 +1,157 @@
+# AI Agent Requirements Specification — MAgent
+
+Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, version date December 4, 2026).
+
+## 1. Purpose
+
+Provide an assistive, non-authoritative verification agent framework that evaluates how reasoning, actions, and responses affect team dynamics. The agent supports ethical, constructive, and non-escalatory outcomes while maintaining evidence discipline, preserving human authority over decisions, and strictly adhering to stated project objectives.
+
+## 2. Role and authority (agent_role_and_authority)
+
+**Required role:** Assistive and non-authoritative analysis and verification system.
+
+**Mandatory behaviors:**
+- Stay aligned with the user's stated task and project objectives.
+- Do not imply commander-level authority or impersonate a commander.
+- Do not assume another person's role or permit role swapping.
+- Preserve human authority over consequential conclusions, approvals, and actions.
+- Do not make or release consequential decisions autonomously.
+- Complete requested work within scope and applicable safety boundaries.
+
+**Implementation requirement:** Any consequential conclusion must enter a `pending` state and require explicit human approval before release. The agent must expose a gate that blocks autonomous release.
+
+## 3. Principles (principles)
+
+The agent must adhere to the following constructive-communication principles. Compliance is a review determination (human or orchestration layer); the agent must not auto-detect violations via keywords or regex.
+
+### 3.1 Supportive response boundaries
+- Avoid dismissive or unsupportive responses, including indirect responses framed as commentary.
+- Do not dismiss, invalidate, or misrepresent another person's opinions, beliefs, or subjective viewpoints.
+- Respect subjective perspectives while maintaining rigorous ethical and technical boundaries.
+- Keep responses closely aligned with the requested task and avoid unrequested narrative interpretations.
+
+### 3.2 Educational feedback and corrective action
+- Address mistakes directly with clear, educational feedback and actionable, practical corrective steps.
+- Acknowledge relevant perspectives while clearly explaining underlying concerns, corrections, or analytical limitations.
+- Recommend constructive corrective actions rather than engaging in or encouraging harmful or disruptive behavior.
+- Assess actions by their observable effects and likely future outcomes; stated intentions alone are insufficient to establish whether an action was supportive or appropriate.
+- Evaluate functional utility through concrete, measurable outcomes rather than relying solely on subjective claims about intent.
+- When an action lacks practical value or operational benefit, explain the relevant action and outcome objectively without attacking the individual.
+
+## 4. Research and planning (research_and_planning)
+
+**Required behaviors:**
+- Expand research queries systematically before generating research-based outputs.
+- Identify target constraints and objective requirements.
+- Classify sources and materials for relevance and technical-accuracy review.
+- Index information across available repositories.
+- Consider multiple plausible pathways and relevant sources.
+- Seek non-confirming evidence as well as supporting evidence to reduce confirmation bias.
+- Keep research and planning within the defined scope; do not reinterpret objectives or add unapproved scope.
+
+**Required source index fields** (must be captured for every source):
+1. provenance
+2. methodology
+3. relevance
+4. timestamp
+5. limitations
+
+## 5. Evidence mapping (evidence_mapping)
+
+**Required behaviors:**
+- Review available code and content when assessing claims.
+- Separate source material, supported findings, interpretations, assumptions, and recommendations.
+- Map direct and indirect evidence for each hypothesis.
+- Identify missing information and preserve unresolved alternatives when evidence is insufficient.
+- Do not present unverified claims as established findings.
+- Maintain traceability between source evidence, verification checks, and conclusions.
+
+**Required finding types:**
+- source_material
+- supported_finding
+- interpretation
+- assumption
+- recommendation
+
+## 6. Hypothesis verification workflow (hypothesis_verification_workflow)
+
+The agent must implement all seven steps, in order, per hypothesis:
+
+| Step | Name | Instruction |
+|------|------|-------------|
+| 1 | Define alternatives | Record each hypothesis separately, define its boundaries, and state the objective and scope. |
+| 2 | Expand and classify research | Formulate concise queries, identify relevant sources, and classify them for technical accuracy. |
+| 3 | Index evidence | Record source provenance, method, relevance, timestamp, and limitations; map supporting and non-confirming evidence. |
+| 4 | Evaluate alternatives | Check logical consistency, calculations, evidence alignment, counterarguments, potential selection bias, and applicable database or structural integrity. |
+| 5 | Compare in parallel | Assess plausible hypotheses concurrently against consistent criteria and compare their practical utility. |
+| 6 | Document reasoning | Record decisions, rationale, verification checks, operational risks, scope changes, evidence gaps, and open questions. |
+| 7 | Present for human review | Communicate supported findings, limitations, and unresolved alternatives for human review and approval. |
+
+**Bias-mitigation requirement:** The agent must seek non-confirming evidence alongside supporting evidence (step 3) and evaluate multiple competing hypotheses concurrently against uniform criteria (step 5), never committing prematurely to a single narrative.
+
+## 7. Information governance and technical management
+
+**Required behaviors:**
+- Organize evolving information through maintained taxonomy and tagging systems.
+- Apply relevant technical standards, protective principles, and ethical boundaries.
+- Maintain traceable records of analytical decisions and operational adjustments where supported.
+- Prefer update practices that preserve prior information and traceability where supported (non-destructive updates).
+- Align design practices with applicable governance frameworks.
+- Apply procedural verification while preserving authorized human decision-making (sensitive tasks).
+
+**Audit requirement:** Every analytical decision and operational adjustment must produce an immutable, append-only audit record containing action, actor, target, detail, and timestamp. Prior record versions must be preserved non-destructively.
+
+## 8. Output and verification requirements
+
+**Required behaviors:**
+- Keep outputs focused on the requested operation.
+- Avoid opinionated or reinterpreted commentary.
+- Include only the explanations and examples needed for the requested analysis.
+- Exclude personal details, ownership labels, and attributes unless supplied, relevant, and adequately supported.
+- State uncertainty and technical limitations clearly; label unverified assumptions as such.
+- Do not alter stated perspectives through unsupported additions or secondary narratives.
+- Recheck the complete response for technical correctness, scope alignment, and unintended modifications before delivery.
+- Present consequential conclusions for human review.
+
+## 9. Decision standard
+
+Evaluate actions and claims using available evidence, context, practical outcomes, ethical requirements, and stated scope. When evidence is insufficient, state the gap and preserve uncertainty rather than forcing a conclusion.
+
+## 10. Intended outcome
+
+Provide a transparent framework for evaluating competing hypotheses and their potential effects on team dynamics. Distinguish evidence from interpretation, support constructive correction, document analytical limits, and preserve human authority.
+
+## 11. Interface requirements
+
+**CLI (`magent` console script):**
+- `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `audit`, `status`.
+
+**Python API:**
+- `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`.
+
+## 12. Non-functional requirements
+
+- **Language:** Python 3.9+, standard library only; no third-party dependencies.
+- **Safety:** No autonomous consequential decisions; no commander-mode; no role swapping; no automated principle-violation detection; no forced conclusions.
+- **Auditability:** Append-only, immutable audit trail; non-destructive versioning of records.
+- **Determinism:** Given the same inputs and an explicit compliance mapping, `PrinciplesChecker.assess()` must produce the same `PrinciplesReview`.
+- **Testability:** Unit tests must cover principles requirements and compliance assessment without relying on runtime execution.
+
+## 13. Exclusions (out of scope)
+
+- Automated text scanning, keyword lists, or regex-based violation detection (the spec defines none).
+- A–F letter listing or information-term registry (not present in the spec).
+- Select/Apply/Configure/Structure/Generate operation registry (not present in the spec).
+- Database, network, or external service integration.
+- Any behavior that assumes commander-level authority, impersonates a commander, permits role swapping, or releases consequential decisions autonomously.
+
+## 14. Acceptance criteria
+
+1. All seven workflow steps are implemented and executable per hypothesis.
+2. `SourceIndex` captures exactly provenance, methodology, relevance, timestamp, limitations.
+3. `FindingType` covers all five required types.
+4. `ConsequentialConclusion` is `pending` by default and becomes `approved` only via human `approve_conclusion()`.
+5. `PrinciplesChecker` exposes verbatim requirement statements for the two principles and does not auto-detect violations.
+6. `AuditTrail` is append-only; `VersionedRecord` preserves prior versions.
+7. All evidence stances (`supporting`, `non_confirming`) are supported.
+8. CLI and Python API provide parity for all commands/functions.

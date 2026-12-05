@@ -17,6 +17,8 @@ from .evidence import (
 from .governance import AuditTrail, AuditEntry
 from .models import Hypothesis, HypothesisStatus
 from .principles import (
+    INFORMATION_OPERATION_ORDER,
+    INFORMATION_TERM_REGISTRY,
     PRINCIPLE_ORDER,
     PRINCIPLE_REQUIREMENTS,
     PrinciplesChecker,
@@ -38,6 +40,8 @@ __all__ = [
     "AuditEntry",
     "Hypothesis",
     "HypothesisStatus",
+    "INFORMATION_OPERATION_ORDER",
+    "INFORMATION_TERM_REGISTRY",
     "PRINCIPLE_ORDER",
     "PRINCIPLE_REQUIREMENTS",
     "PrinciplesChecker",

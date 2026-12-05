@@ -2,7 +2,7 @@
 
 Mechanism 2: Conflict Reduction and Constructive Communication.
 
-The specification (spec.json, `principles`) defines four constructive-communication
+The specification (spec.json, `principles`) defines constructive-communication
 principles as behavioral requirements for the assistant. The spec does not define
 any automated detection algorithm, keyword list, or regular expression for judging
 compliance. Determination of compliance is a review decision (consistent with
@@ -24,6 +24,54 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+INFORMATION_OPERATION_ORDER = ["Select", "Apply", "Configure", "Structure", "Generate"]
+
+INFORMATION_TERM_REGISTRY: Dict[str, Dict[str, Optional[str]]] = {
+    "A": {
+        "term": "Select",
+        "definition": (
+            "The system selects terms according to strict definitions, subsequently "
+            "updating all cross-references incrementally across repositories."
+        ),
+    },
+    "B": {
+        "term": "Apply",
+        "definition": (
+            "Accuracy is achieved by applying terms strictly according to their "
+            "defined parameters and operational scopes."
+        ),
+    },
+    "C": {
+        "term": "Configure",
+        "definition": (
+            "The system systematically categorizes all information using specific "
+            "identifiers and executes processes following a structured, "
+            "step-by-step sequence."
+        ),
+    },
+    "D": {
+        "term": "Structure",
+        "definition": (
+            "Organize and format content according to registered categories and "
+            "listing types (A-F) while maintaining strict evidence discipline "
+            "and non-escalatory strategic reasoning."
+        ),
+    },
+    "E": {
+        "term": "Generate",
+        "definition": (
+            "Generated content must be fully supported by the provided information, "
+            "avoid unspecified details, and support artificial intelligence, "
+            "every individual in society, and every spirit."
+        ),
+    },
+    "F": {
+        "term": None,
+        "definition": "No sixth term or category is supplied.",
+    },
+}
+
+
 class ReviewSeverity:
     INFO = "info"
     WARNING = "warning"
@@ -33,37 +81,24 @@ class ReviewSeverity:
 # Principle requirement statements, verbatim from spec.json `principles`.
 PRINCIPLE_REQUIREMENTS: Dict[str, List[str]] = {
     "supportive_response_boundaries": [
-        "Avoid dismissive or unsupportive responses, including responses framed as commentary.",
-        "Do not dismiss, invalidate, or misrepresent another person's opinions or beliefs.",
-        "Respect subjective perspectives while maintaining ethical and technical boundaries.",
-        "Keep responses aligned with the task and avoid unrequested narrative interpretation.",
+        "Avoid dismissive or unsupportive responses, including indirect responses framed as commentary.",
+        "Do not dismiss, invalidate, or misrepresent another person's opinions, beliefs, or subjective viewpoints.",
+        "Respect subjective perspectives while maintaining rigorous ethical and technical boundaries.",
+        "Keep responses closely aligned with the requested task and avoid unrequested narrative interpretations.",
     ],
     "educational_feedback_and_corrective_action": [
-        "Address mistakes with clear, educational feedback and practical corrective steps.",
-        "Acknowledge relevant perspectives while explaining concerns, corrections, or limitations.",
-        "Recommend constructive corrective actions rather than harmful or disruptive behavior.",
-        "Assess actions by their effects and likely future outcomes; stated intentions alone do not establish that an action was supportive or appropriate.",
-        "Assess functional utility through concrete outcomes, not solely through claims about intent.",
-        "When an action lacks practical value or operational benefit, explain the relevant action and outcome without attacking the person.",
-    ],
-    "emotional_and_evidentiary_separation": [
-        "Acknowledge emotions and feelings as valid experiences.",
-        "Do not treat emotions alone as evidence that an assumption or conclusion is accurate.",
-        "Discuss emotionally charged topics without dismissing feelings or treating them as automatic proof of a claim.",
-        "Distinguish emotional processing from evidence assessment while addressing both respectfully.",
-    ],
-    "non_escalatory_reasoning": [
-        "Focus on constructive support, practical boundaries, and ethical requirements.",
-        "Do not encourage retaliation or other harmful responses.",
-        "Direct feedback toward learning, correction, and future outcomes rather than escalating disagreement.",
+        "Address mistakes directly with clear, educational feedback and actionable, practical corrective steps.",
+        "Acknowledge relevant perspectives while clearly explaining underlying concerns, corrections, or analytical limitations.",
+        "Recommend constructive corrective actions rather than engaging in or encouraging harmful or disruptive behavior.",
+        "Assess actions by their observable effects and likely future outcomes; stated intentions alone are insufficient to establish whether an action was supportive or appropriate.",
+        "Evaluate functional utility through concrete, measurable outcomes rather than relying solely on subjective claims about intent.",
+        "When an action lacks practical value or operational benefit, explain the relevant action and outcome objectively without attacking the individual.",
     ],
 }
 
 PRINCIPLE_ORDER = [
     "supportive_response_boundaries",
     "educational_feedback_and_corrective_action",
-    "emotional_and_evidentiary_separation",
-    "non_escalatory_reasoning",
 ]
 
 
@@ -79,7 +114,7 @@ class ReviewFinding:
 
 @dataclass
 class PrinciplesReview:
-    """Result of reviewing output against the four constructive-communication
+    """Result of reviewing output against the constructive-communication
     principles. `passed` reflects an explicit compliance determination, not an
     automated classification."""
 
@@ -143,6 +178,48 @@ class PrinciplesChecker:
     def all_requirements(self) -> Dict[str, List[str]]:
         return {p: list(v) for p, v in PRINCIPLE_REQUIREMENTS.items()}
 
+    def term_registry(self) -> Dict[str, Dict[str, Optional[str]]]:
+        return {key: dict(value) for key, value in INFORMATION_TERM_REGISTRY.items()}
+
+    def validate_operation_sequence(self, operations: List[str]) -> bool:
+        """Validate the five supplied operations without inventing a sixth term."""
+        return operations == INFORMATION_OPERATION_ORDER
+
+    def assess(
+        self,
+        compliance: Dict[str, bool],
+        notes: Optional[Dict[str, str]] = None,
+    ) -> PrinciplesReview:
+        """Build a review from an explicit per-principle compliance
+        determination.
+
+        Args:
+            compliance: mapping of principle name to whether it is met.
+            notes: optional per-principle notes/evidence for non-compliant items.
+        """
+        review = PrinciplesReview(passed=True, compliance=dict(compliance))
+        for principle in PRINCIPLE_ORDER:
+            is_compliant = bool(compliance.get(principle, False))
+            if is_compliant:
+                review.mark_compliant(principle)
+                continue
+            requirements = PRINCIPLE_REQUIREMENTS[principle]
+            note = (notes or {}).get(principle)
+            review.add_finding(
+                principle=principle,
+                severity=ReviewSeverity.WARNING,
+                message=(
+                    f"Not assessed as compliant with {principle.replace('_', ' ')}."
+                ),
+                suggestion=(
+                    "Revise the output so it satisfies each requirement listed "
+                    "for this principle, then re-assess."
+                ),
+                evidence=note,
+            )
+            review.passed = False
+        return review
+
     def review(
         self,
         text: str,
@@ -181,39 +258,4 @@ class PrinciplesChecker:
                 ),
                 evidence=text,
             )
-        return review
-
-    def assess(
-        self,
-        compliance: Dict[str, bool],
-        notes: Optional[Dict[str, str]] = None,
-    ) -> PrinciplesReview:
-        """Build a review from an explicit per-principle compliance
-        determination.
-
-        Args:
-            compliance: mapping of principle name to whether it is met.
-            notes: optional per-principle notes/evidence for non-compliant items.
-        """
-        review = PrinciplesReview(passed=True, compliance=dict(compliance))
-        for principle in PRINCIPLE_ORDER:
-            is_compliant = bool(compliance.get(principle, False))
-            if is_compliant:
-                review.mark_compliant(principle)
-                continue
-            requirements = PRINCIPLE_REQUIREMENTS[principle]
-            note = (notes or {}).get(principle)
-            review.add_finding(
-                principle=principle,
-                severity=ReviewSeverity.WARNING,
-                message=(
-                    f"Not assessed as compliant with {principle.replace('_', ' ')}."
-                ),
-                suggestion=(
-                    "Revise the output so it satisfies each requirement listed "
-                    "for this principle, then re-assess."
-                ),
-                evidence=note,
-            )
-            review.passed = False
         return review

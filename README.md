@@ -16,11 +16,10 @@ mechanisms:
    rest with human operators. Implemented by `AuthorityGate`.
 
 2. **Conflict Reduction and Constructive Communication** (`principles`)
-   — `supportive_response_boundaries`, `non_escalatory_reasoning`,
-   `educational_feedback_and_corrective_action`, and
-   `emotional_and_evidentiary_separation`. Separates emotional validation from
-   factual verification; directs errors toward education and correction.
-   Implemented by `PrinciplesChecker`.
+   — `supportive_response_boundaries` and
+   `educational_feedback_and_corrective_action`. Avoids dismissal and
+   invalidation; directs mistakes toward educational feedback and practical
+   corrective action. Implemented by `PrinciplesChecker`.
 
 3. **Mitigation of Cognitive and Selection Bias** (`research_and_planning`,
    `hypothesis_verification_workflow`) — Mandates non-confirming evidence
@@ -66,6 +65,7 @@ magent document H1 "decision" "rationale" --risk "risk text" --open-question "qu
 magent present H1 "conclusion text" --supported-by F1 --uncertainty "gap note"
 magent approve conclusion-H1 operator-name
 magent review "text to check for principle violations"
+magent terms
 magent audit [target]
 magent status H1
 ```
