@@ -15,8 +15,12 @@ from .evidence import (
     Finding,
     FindingType,
     SourceIndex,
+    VALID_EVIDENCE_TYPES,
+    VALID_FINDING_TYPES,
+    VALID_STANCES,
 )
 from .governance import AuditEntry, AuditTrail
+from .models import Hypothesis
 from .principles import PrinciplesChecker, ReviewSeverity
 from .tasks import (
     APPROVED,
@@ -34,6 +38,7 @@ from .workflow import (
     HypothesisVerificationWorkflow,
     WorkflowStep,
 )
+from .workflow_store import WorkflowStore
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -224,6 +229,125 @@ def build_parser() -> argparse.ArgumentParser:
         default=str(default_database_path()),
         help="SQLite database path (default: MAGENT_DB_PATH or ~/.magent/tasks.sqlite3).",
     )
+
+    p_workflow = sub.add_parser(
+        "workflow", help="Persist and review authenticated hypothesis workflows."
+    )
+    workflow_sub = p_workflow.add_subparsers(dest="workflow_action", required=True)
+
+    def add_workflow_database(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--db",
+            default=str(default_database_path()),
+            help="SQLite database shared with task requests.",
+        )
+        p.add_argument("--username", required=True, help="Local account username.")
+
+    p_wf_define = workflow_sub.add_parser("define", help="Persist a hypothesis.")
+    add_workflow_database(p_wf_define)
+    p_wf_define.add_argument("id")
+    p_wf_define.add_argument("name")
+    p_wf_define.add_argument("description")
+    p_wf_define.add_argument("boundaries")
+    p_wf_define.add_argument("objective")
+    p_wf_define.add_argument("scope")
+    p_wf_define.add_argument("--tag", action="append", default=[])
+
+    p_wf_list = workflow_sub.add_parser("list", help="List hypotheses visible to the account.")
+    add_workflow_database(p_wf_list)
+
+    p_wf_show = workflow_sub.add_parser("show", help="Show a persisted hypothesis.")
+    add_workflow_database(p_wf_show)
+    p_wf_show.add_argument("hypothesis_id")
+
+    p_wf_research = workflow_sub.add_parser(
+        "research", help="Record research queries and source metadata."
+    )
+    add_workflow_database(p_wf_research)
+    p_wf_research.add_argument("hypothesis_id")
+    p_wf_research.add_argument("--query", action="append", required=True)
+    p_wf_research.add_argument(
+        "--source-json",
+        action="append",
+        default=[],
+        help="Source metadata JSON (provenance, methodology, relevance, limitations, timestamp).",
+    )
+
+    p_wf_evidence = workflow_sub.add_parser(
+        "evidence", help="Persist evidence with a content hash."
+    )
+    add_workflow_database(p_wf_evidence)
+    p_wf_evidence.add_argument("hypothesis_id")
+    p_wf_evidence.add_argument("evidence_id")
+    p_wf_evidence.add_argument("content")
+    p_wf_evidence.add_argument("--stance", choices=sorted(VALID_STANCES), default="supporting")
+    p_wf_evidence.add_argument("--type", choices=sorted(VALID_EVIDENCE_TYPES), default="direct")
+    p_wf_evidence.add_argument("--provenance", required=True)
+    p_wf_evidence.add_argument("--methodology", required=True)
+    p_wf_evidence.add_argument("--relevance", required=True)
+    p_wf_evidence.add_argument("--limitations", required=True)
+
+    p_wf_attest = workflow_sub.add_parser(
+        "attest", help="Attest evidence as an authenticated reviewer or administrator."
+    )
+    add_workflow_database(p_wf_attest)
+    p_wf_attest.add_argument("evidence_id")
+    p_wf_attest.add_argument("--note", required=True)
+
+    p_wf_finding = workflow_sub.add_parser(
+        "finding", help="Persist a finding and its evidence references."
+    )
+    add_workflow_database(p_wf_finding)
+    p_wf_finding.add_argument("hypothesis_id")
+    p_wf_finding.add_argument("finding_id")
+    p_wf_finding.add_argument("finding_type", choices=sorted(VALID_FINDING_TYPES))
+    p_wf_finding.add_argument("content")
+    p_wf_finding.add_argument("--evidence-ref", action="append", default=[])
+    p_wf_finding.add_argument("--verified", action="store_true")
+    p_wf_finding.add_argument("--uncertainty", default="")
+
+    p_wf_step = workflow_sub.add_parser(
+        "step", help="Record completion details for workflow step 4, 5, or 6."
+    )
+    add_workflow_database(p_wf_step)
+    p_wf_step.add_argument("hypothesis_id")
+    p_wf_step.add_argument("step", type=int, choices=[4, 5, 6])
+    p_wf_step.add_argument(
+        "--details-json", required=True, help="JSON object describing the completed step."
+    )
+
+    p_wf_conclusion = workflow_sub.add_parser(
+        "conclusion", help="Create, version, decide, or inspect a conclusion."
+    )
+    conclusion_sub = p_wf_conclusion.add_subparsers(
+        dest="conclusion_action", required=True
+    )
+    p_conclusion_create = conclusion_sub.add_parser("create")
+    add_workflow_database(p_conclusion_create)
+    p_conclusion_create.add_argument("hypothesis_id")
+    p_conclusion_create.add_argument("conclusion_id")
+    p_conclusion_create.add_argument("--content", required=True)
+    p_conclusion_create.add_argument("--supported-by", action="append", required=True)
+    p_conclusion_create.add_argument("--uncertainty", required=True)
+
+    p_conclusion_version = conclusion_sub.add_parser("version")
+    add_workflow_database(p_conclusion_version)
+    p_conclusion_version.add_argument("conclusion_id")
+    p_conclusion_version.add_argument("--content", required=True)
+    p_conclusion_version.add_argument("--supported-by", action="append", required=True)
+    p_conclusion_version.add_argument("--uncertainty", required=True)
+
+    p_conclusion_decide = conclusion_sub.add_parser("decide")
+    add_workflow_database(p_conclusion_decide)
+    p_conclusion_decide.add_argument("conclusion_id")
+    p_conclusion_decide.add_argument("decision", choices=["approve", "reject", "withdraw"])
+    p_conclusion_decide.add_argument("--version", type=int, required=True)
+    p_conclusion_decide.add_argument("--content-hash", required=True)
+    p_conclusion_decide.add_argument("--reason", default="")
+
+    p_conclusion_show = conclusion_sub.add_parser("show")
+    add_workflow_database(p_conclusion_show)
+    p_conclusion_show.add_argument("conclusion_id")
 
     return parser
 
@@ -560,6 +684,157 @@ def cmd_audit_verify(args: argparse.Namespace) -> int:
     return 0 if result["valid"] else 1
 
 
+def _authenticated_workflow(args: argparse.Namespace) -> tuple[WorkflowStore, UserAccount]:
+    store = WorkflowStore(args.db)
+    return store, _authenticate_cli(store.tasks, args.username)
+
+
+def cmd_workflow_define(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    hypothesis = Hypothesis(
+        id=args.id,
+        name=args.name,
+        description=args.description,
+        boundaries=args.boundaries,
+        objective=args.objective,
+        scope=args.scope,
+        tags=args.tag,
+    )
+    print(json.dumps(store.define_hypothesis(hypothesis, user.id), indent=2))
+    return 0
+
+
+def cmd_workflow_list(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    print(json.dumps(store.list_hypotheses(user.id), indent=2))
+    return 0
+
+
+def cmd_workflow_show(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    result = store.get_hypothesis(args.hypothesis_id, user.id)
+    if result is None:
+        raise KeyError(f"Unknown hypothesis id: {args.hypothesis_id}")
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_workflow_research(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    sources = [json.loads(source) for source in args.source_json]
+    print(
+        json.dumps(
+            store.expand_research(
+                args.hypothesis_id, args.query, sources, user.id
+            ),
+            indent=2,
+        )
+    )
+    return 0
+
+
+def cmd_workflow_evidence(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    item = EvidenceItem(
+        id=args.evidence_id,
+        hypothesis_id=args.hypothesis_id,
+        source=SourceIndex(
+            provenance=args.provenance,
+            methodology=args.methodology,
+            relevance=args.relevance,
+            limitations=args.limitations,
+        ),
+        content=args.content,
+        evidence_type=args.type,
+        stance=args.stance,
+    )
+    print(json.dumps(store.index_evidence(args.hypothesis_id, [item], user.id), indent=2))
+    return 0
+
+
+def cmd_workflow_attest(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    print(json.dumps(store.attest_evidence(args.evidence_id, args.note, user.id), indent=2))
+    return 0
+
+
+def cmd_workflow_finding(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    finding = Finding(
+        id=args.finding_id,
+        hypothesis_id=args.hypothesis_id,
+        finding_type=args.finding_type,
+        content=args.content,
+        evidence_refs=args.evidence_ref,
+        verified=args.verified,
+        uncertainty=args.uncertainty,
+    )
+    print(json.dumps(store.add_finding(finding, user.id), indent=2))
+    return 0
+
+
+def cmd_workflow_step(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    details = json.loads(args.details_json)
+    print(
+        json.dumps(
+            store.complete_step(args.hypothesis_id, args.step, details, user.id),
+            indent=2,
+        )
+    )
+    return 0
+
+
+def cmd_workflow_conclusion_create(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    result = store.create_conclusion(
+        args.conclusion_id,
+        args.hypothesis_id,
+        args.content,
+        args.supported_by,
+        args.uncertainty,
+        user.id,
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_workflow_conclusion_version(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    result = store.add_conclusion_version(
+        args.conclusion_id,
+        args.content,
+        args.supported_by,
+        args.uncertainty,
+        user.id,
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_workflow_conclusion_decide(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    result = store.decide_conclusion(
+        args.conclusion_id,
+        args.version,
+        args.content_hash,
+        args.decision,
+        args.reason,
+        user.id,
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_workflow_conclusion_show(args: argparse.Namespace) -> int:
+    store, user = _authenticated_workflow(args)
+    result = store.get_conclusion(args.conclusion_id, user.id)
+    if result is None:
+        raise KeyError(f"Unknown conclusion id: {args.conclusion_id}")
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 TASK_COMMAND_HANDLERS = {
     "submit": cmd_task_submit,
     "list": cmd_task_list,
@@ -575,6 +850,24 @@ USER_COMMAND_HANDLERS = {
     "bootstrap-admin": cmd_user_bootstrap,
     "create": cmd_user_create,
     "list": cmd_user_list,
+}
+
+WORKFLOW_COMMAND_HANDLERS = {
+    "define": cmd_workflow_define,
+    "list": cmd_workflow_list,
+    "show": cmd_workflow_show,
+    "research": cmd_workflow_research,
+    "evidence": cmd_workflow_evidence,
+    "attest": cmd_workflow_attest,
+    "finding": cmd_workflow_finding,
+    "step": cmd_workflow_step,
+}
+
+CONCLUSION_COMMAND_HANDLERS = {
+    "create": cmd_workflow_conclusion_create,
+    "version": cmd_workflow_conclusion_version,
+    "decide": cmd_workflow_conclusion_decide,
+    "show": cmd_workflow_conclusion_show,
 }
 
 
@@ -604,6 +897,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             handler = TASK_COMMAND_HANDLERS[args.task_action]
         elif args.command == "user":
             handler = USER_COMMAND_HANDLERS[args.user_action]
+        elif args.command == "workflow":
+            if args.workflow_action == "conclusion":
+                handler = CONCLUSION_COMMAND_HANDLERS[args.conclusion_action]
+            else:
+                handler = WORKFLOW_COMMAND_HANDLERS[args.workflow_action]
         elif args.command == "audit-verify":
             handler = cmd_audit_verify
         else:

@@ -4,6 +4,8 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -180,11 +182,43 @@ class TaskStoreTests(unittest.TestCase):
         self.assertTrue(self.store.verify_audit_chain()["valid"])
         self.assertTrue(task.events[0].to_dict()["actor_verified"])
 
-        with sqlite3.connect(self.database_path) as connection:
-            connection.execute(
-                "UPDATE audit_events SET detail_json = '{}' WHERE sequence = 2"
-            )
+        with closing(sqlite3.connect(self.database_path)) as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE audit_events SET detail_json = '{}' WHERE sequence = 2"
+                )
         self.assertFalse(self.store.verify_audit_chain()["valid"])
+
+    def test_concurrent_submissions_preserve_a_contiguous_audit_chain(self) -> None:
+        initial_count = self.store.verify_audit_chain()["checked"]
+
+        def submit(index: int) -> str:
+            store = TaskStore(self.database_path)
+            task = store.submit(
+                title=f"Concurrent {index}",
+                request_text="Record a concurrent request.",
+                requester=self.requester.username,
+                objective="Verify serialized audit writes.",
+                scope="No external action.",
+                requester_user_id=self.requester.id,
+            )
+            return task.id
+
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            task_ids = list(executor.map(submit, range(12)))
+
+        result = self.store.verify_audit_chain()
+        self.assertTrue(result["valid"], result)
+        with closing(sqlite3.connect(self.database_path)) as connection:
+            sequences = [
+                row[0]
+                for row in connection.execute(
+                    "SELECT sequence FROM audit_events ORDER BY sequence"
+                )
+            ]
+        self.assertEqual(
+            sequences, list(range(1, initial_count + len(task_ids) + 1))
+        )
 
 
 if __name__ == "__main__":

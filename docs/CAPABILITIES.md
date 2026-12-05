@@ -16,7 +16,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - `pending_conclusions()` / `list_conclusions()` — enumerate conclusions awaiting human decision.
 - `block_autonomous_action(action, reason)` — records any autonomous action blocked by the gate.
 
-**Boundary:** The package has no release operation; proposals remain pending until an approval method changes their in-memory status. Operator identity is not authenticated, conclusion objects are mutable, and external consumers are not controlled. Final approval is a required human responsibility under the specification.
+**Boundary:** The legacy `AuthorityGate` is in-memory and does not authenticate operators. The persistent `WorkflowStore` requires an authenticated reviewer/admin decision tied to the exact current version and content hash. No release operation or external executor is connected.
 
 ## 2. Conflict Reduction and Constructive Communication (`principles`)
 
@@ -60,7 +60,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ## 3. Mitigation of Cognitive and Selection Bias (`research_and_planning`, `hypothesis_verification_workflow`)
 
-**Capability:** Evaluates multiple competing hypotheses concurrently against uniform criteria, seeking non-confirming as well as supporting evidence to counter confirmation bias.
+**Capability:** Records competing hypotheses, supporting and non-confirming evidence, and shared comparison criteria. It supports comparison but does not automatically score or rank alternatives.
 
 **Features (7-step workflow, `HypothesisVerificationWorkflow`):**
 1. `define_alternative(...)` — record each hypothesis separately with boundaries, objective, scope, tags.
@@ -70,6 +70,11 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 5. `compare_in_parallel(...)` — summarizes hypotheses against shared criteria but leaves all scores pending and ranking empty; no conclusion is forced.
 6. `document_reasoning(...)` — records decision, rationale, verification checks, operational risks, scope changes, evidence gaps, open questions.
 7. `present_for_human_review(...)` — proposes a conclusion for human approval (never auto-released).
+
+`WorkflowStore` provides the authenticated, persistent counterpart. It records
+the same seven-step progression in SQLite; evaluation requires explicit
+criteria and comparison requires those criteria to match across each listed
+hypothesis.
 
 **Features:**
 - `completed_steps(hypothesis_id)` / `is_step_complete(...)` — workflow progress tracking.
@@ -84,23 +89,28 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 - `EvidenceItem` — id, hypothesis, source, content, evidence_type (`direct`/`indirect`), stance (`supporting`/`non_confirming`), verified flag.
 - `Finding` — id, hypothesis, `finding_type` (source_material / supported_finding / interpretation / assumption / recommendation), evidence_refs, verified flag, uncertainty field.
 - `EvidenceMap` — `add_evidence`, `add_finding`, `findings_by_type(...)`, `unverified_findings(...)`, `record_evidence_gap(...)`, `evidence_gaps(...)`, `summary(...)`.
+- Persistent workflow evidence requires source metadata and starts unverified. Reviewer/admin attestations bind to SHA-256 content hashes. Verified findings require role-authorized attribution and attested evidence references.
 - Output requirements: keep outputs focused, state uncertainty and limitations, label unverified assumptions, preserve the distinction between experience and factual evidence, iteratively recheck before delivery, document complex topics for beginners and educators clearly, and present consequential conclusions for human review.
 
 ## 5. Auditability and Traceability (`information_governance_and_technical_management`)
 
-**Capability:** Provides in-memory append-style audit and version-record containers. The API does not provide durable storage, cryptographic integrity, or enforcement against direct mutation.
+**Capability:** Offers both legacy in-memory records and a persistent SQLite audit chain for task/workflow mutations.
 
 **Features:**
 - `AuditTrail.append(entry)` / `log(action, actor, target, detail)` — adds entries through the provided API. Append-only by convention; entries are not made immutable by Python.
 - `AuditTrail.entries()`, `entries_for_target(target)`, `entries_by_action(action)`, `export()` — audit trail query and export.
 - `VersionedRecord` — append-style versioning: `add_version(data, actor)` adds a version preserving prior versions; `current()` / `history()` expose the trail.
 - `AuditEntry` — entry_id, action, actor, target, detail, timestamp.
+- Persistent audit events include sequence, authenticated actor, action, target, detail, timestamp, previous hash, and event hash. `magent audit-verify` checks the chain.
+- Conclusion revisions are append-only and decisions store the exact version and SHA-256 content hash.
+
+**Boundary:** Hash chaining detects unaccompanied edits, missing events, and reordering. A database owner can rewrite records and recompute hashes; use externally stored checkpoints for stronger tamper evidence.
 
 ## 6. Web Interface (`magent.web`, optional Flask dependency)
 
-**Capability:** A lightweight task desk for task submissions, feedback,
-historical request lookup, and human-controlled status transitions. It uses
-SQLite shared with the task CLI, not the in-memory hypothesis-analysis workflow.
+**Capability:** A lightweight authenticated task desk for task submissions,
+feedback, historical request lookup, and human-controlled status transitions.
+The web app currently exposes task pages and APIs, not workflow pages.
 
 **HTML interface:**
 - `GET /` — task submission form and recent requests.
@@ -115,39 +125,42 @@ SQLite shared with the task CLI, not the in-memory hypothesis-analysis workflow.
 - `POST /api/tasks` — submit a task request.
 - `POST /api/tasks/<id>/feedback` — append feedback.
 - `POST /api/tasks/<id>/{approve,stop,reject,complete}` — human decisions,
-  gated by HTTP Basic authentication using `MAGENT_APPROVAL_TOKEN`. The Basic
-  username is recorded as operator.
+  gated by the authenticated session and reviewer/admin role. The session user
+  is recorded as the decision actor.
 - `GET /healthz` — health check.
 
-Approval routes return `503` until an approval token is configured. The token
-is shared-secret authentication, not per-user identity management. The server
-binds to loopback by default; Compose publishes only on host loopback. Remote
-use requires additional authentication and TLS.
+Local SQLite accounts use PBKDF2 password hashes. Requesters can access their
+own records; reviewers/admins can access all. Browser writes require CSRF
+tokens. The server binds to loopback by default; Compose publishes only on host
+loopback. Public mode requires a trusted HTTPS proxy.
 
 ## 7. Persistent Task Requests and Feedback
 
 `TaskStore` persists request details, human decisions, feedback, and events in
-SQLite. `MAGENT_DB_PATH` selects the shared database; the default is
+SQLite. `WorkflowStore` persists hypotheses, research, evidence, attestations,
+findings, steps, conclusion versions, and separate conclusion decisions in
+the same database. `MAGENT_DB_PATH` selects the shared database; the default is
 `~/.magent/tasks.sqlite3`.
 
 Allowed transitions are `pending_approval -> approved|stopped|rejected`,
 `approved -> stopped|completed`, and `stopped -> approved|rejected`. A stopped
 task cannot proceed without fresh approval. Event and feedback rows are
-append-only through the API, but the database is not tamper-proof. Approval
-records authorization state only; no task executor or external action is
-connected.
+append-only through the API, but the database is not tamper-proof. Task and
+conclusion decisions use separate `human_decisions.object_type` values.
+Approval records authorization state only; no task executor or external action
+is connected.
 
 ## Cross-cutting
 
 - **Decision standard:** Evaluate actions/claims using evidence, context, practical outcomes, ethical requirements, and stated scope; when evidence is insufficient, state the gap and preserve uncertainty rather than forcing a conclusion.
 - **Intended outcome:** Transparent framework for evaluating competing hypotheses and their effects on team dynamics; distinguish evidence from interpretation; support constructive correction; document analytical limits; preserve human authority.
 - **Dependencies:** Python standard library for the core and SQLite task store. Flask and Waitress are optional web dependencies (`pip install ".[web]"`); `setuptools>=61.0` is the package build requirement.
-- **Interface:** The `magent` command provides the original in-memory analysis commands and the persistent `task` command group. Optional `magent-web` provides the persistent task interface.
+- **Interface:** Original top-level analysis commands remain in-memory. Authenticated `magent workflow` and `magent task` commands persist in SQLite. Optional `magent-web` provides the authenticated task interface.
 
 ## Implementation boundaries
 
-- The legacy hypothesis-analysis CLI and workflow remain in-memory; separate invocations do not share hypotheses or conclusions. In contrast, `magent task` and the web task desk use the same persistent SQLite store.
-- `expand_and_classify_research()` is available through the Python workflow API, but has no CLI subcommand. It returns source-index objects; it does not persist them in `EvidenceMap`.
+- Legacy top-level hypothesis-analysis commands remain in-memory. The new `magent workflow` API persists state across CLI invocations in the same schema as `magent task`.
+- `workflow research` records supplied queries and source metadata but does not execute external searches.
 - `withdraw_conclusion()` and `list_blocked_actions()` are Python API methods, not CLI commands.
 - `evaluate_alternatives()` computes evidence stance counts and a heuristic selection-bias indicator. Its logical-consistency, evidence-alignment, and structural-integrity results remain `"unchecked"`; it does not perform those validations.
 - `compare_in_parallel()` leaves scores `"pending"` and ranking empty. It does not rank alternatives or choose a preferred conclusion.

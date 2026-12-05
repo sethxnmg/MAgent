@@ -1,208 +1,252 @@
 # MAgent — Axiom Hive Team Dynamic Management Assistant
 
-Assistive and non-authoritative analysis and verification framework.
-Preserves human authority over consequential conclusions, approvals, and
-actions while maintaining evidence discipline and constructive communication.
+MAgent is an assistive, non-authoritative framework for reviewing team-dynamic
+questions and task requests. It supports respectful, educational feedback;
+considers practical outcomes and ethical effects rather than relying on stated
+intent alone; treats emotions as valid experiences rather than proof of a
+factual claim; and keeps source material, findings, interpretations,
+assumptions, and recommendations distinct.
 
-## Specification
+The system does not impersonate commanders, make consequential decisions, or
+execute approved tasks. Human users retain authority over task and conclusion
+decisions. If evidence is insufficient, record the gap and preserve uncertainty
+instead of forcing a conclusion.
 
-The framework implements `spec.json` (Axiom Hive Team Dynamic Management
-Assistant, version date December 4, 2026), organized around five operational
-mechanisms:
+## Install
 
-1. **Preservation of Human Decision-Making Authority** (`agent_role_and_authority`)
-   — The specification requires an assistive, non-authoritative tool and
-   human approval. `AuthorityGate` models pending/approved statuses but does
-   not authenticate operators or gate an external release operation.
-
-2. **Conflict Reduction and Constructive Communication** (`principles`)
-   — Four principle groups cover supportive boundaries, educational feedback,
-   emotional/evidentiary separation, and non-escalatory reasoning.
-   `PrinciplesChecker` exposes their requirements and records explicit caller
-   assessments; it does not inspect generated text or enforce the behaviors.
-
-3. **Mitigation of Cognitive and Selection Bias** (`research_and_planning`,
-   `hypothesis_verification_workflow`) — Supports recording non-confirming
-   evidence and comparing multiple hypotheses. Evaluation is limited to stance
-   counts and a selection-bias heuristic; comparison scores remain pending.
-
-4. **Separation of Verified Evidence from Assumptions** (`evidence_mapping`,
-   `output_and_verification_requirements`) — Explicitly labels and separates
-   source material, supported findings, interpretations, unverified
-   assumptions, and recommendations; treats emotions as valid experiences but
-   not as proof of a factual claim; documents evidence gaps and preserves
-   uncertainty. Implemented by `EvidenceMap`, `SourceIndex`, `EvidenceItem`,
-   `Finding`.
-
-5. **Auditability and Traceability** (`information_governance_and_technical_management`,
-   `source_index_fields`) — Provides source metadata and in-memory audit/version
-   records. The API does not enforce immutability, persistence, or complete
-   recording of every operation.
-
-## Installation
-
-```bash
-pip install .
-```
-
-The persistent task web app uses the optional Flask and Waitress dependencies:
-
-```bash
-pip install ".[web]"
-```
-
-## CLI usage
-
-The hypothesis-analysis commands below are not a persistent multi-command
-session. Each invocation starts with empty in-memory analysis state, so those
-commands cannot share hypotheses or conclusions. The separate `magent task`
-command group is SQLite-backed and persists task requests, decisions, feedback,
-and event history between invocations.
-
-```bash
-magent init
-magent define H1 "Hypothesis one" "description" "boundaries" "objective" "scope" --tag team-dynamics
-magent add-evidence H1 E1 "supporting content" --stance supporting --provenance repo --methodology review --relevance high
-magent add-finding H1 F1 supported_finding "finding text" --evidence-ref E1 --verified
-magent evaluate H1 H2
-magent compare H1 H2
-magent document H1 "decision" "rationale" --risk "risk text" --open-question "question"
-magent present H1 "conclusion text" --supported-by F1 --uncertainty "gap note"
-magent approve conclusion-H1 operator-name
-magent review "text to be assessed by a human against the principles"
-magent audit [target]
-magent status H1
-```
-
-### Persistent task requests and feedback
-
-Every request starts as `pending_approval`. GO, STOP, reject, and completion
-decisions are recorded with an operator name and optional reason. A stopped
-task cannot be completed directly; it must receive a fresh explicit approval.
-Approval records authorization only: this release contains no task executor.
+Core package:
 
 ```powershell
-magent task submit --title "Review sources" --request "Compare these sources" --requester "educator" --objective "Prepare a source review" --scope "No external actions"
-magent task list
-magent task show <task-id>
-magent task approve <task-id> --operator "reviewer" --reason "Reviewed request"
-magent task stop <task-id> --operator "reviewer" --reason "Pause for clarification"
-magent task feedback <task-id> --author "educator" --message "Please include limitations"
+python -m pip install .
 ```
 
-`magent task reject` and `magent task complete` use the same
-`--operator`/`--reason` pattern. The default database is
-`~/.magent/tasks.sqlite3`; set `MAGENT_DB_PATH` or supply `--db` to choose another
-SQLite file. `magent task list --status pending_approval` filters by status.
-CLI operator names are descriptive input, not authenticated identities; run the
-CLI only as a trusted local user.
-
-### Web app
-
-Set a private approval token before launching the optional web server. The
-server binds to loopback by default:
+Optional web app:
 
 ```powershell
-$env:MAGENT_APPROVAL_TOKEN = "replace-with-a-long-random-secret"
+python -m pip install ".[web]"
+```
+
+The core uses Python's standard library and SQLite. The optional web extra
+installs Flask and Waitress. The default database is
+`~/.magent/tasks.sqlite3`; use `--db` or `MAGENT_DB_PATH` to select another
+database.
+
+## Accounts and roles
+
+The CLI and web app use local SQLite accounts with PBKDF2-HMAC-SHA256 password
+hashes. The roles are `admin`, `requester`, and `reviewer`. Requesters can
+access their own task and hypothesis records; reviewers and administrators
+can access all records. Only reviewers and administrators can attest evidence,
+mark findings verified, or decide conclusions and task requests.
+
+Create the first administrator once:
+
+```powershell
+magent user bootstrap-admin --username admin
+```
+
+The CLI prompts for a password and confirmation. An administrator can create
+accounts and list account metadata:
+
+```powershell
+magent user create --username admin --new-username educator --role requester
+magent user create --username admin --new-username reviewer --role reviewer
+magent user list --username admin
+```
+
+Authenticated commands prompt for the account password on each invocation.
+Never pass passwords as command-line arguments.
+
+## Persistent hypothesis workflow
+
+The `workflow` command family stores hypotheses, research queries and source
+metadata, evidence, attestations, findings, workflow steps, conclusion versions,
+human decisions, and audit events in the same versioned SQLite database as task
+requests.
+
+### 1. Define a hypothesis
+
+```powershell
+magent workflow define --username educator H1 "Alternative one" `
+  "Describe the alternative" "State boundaries" "Compare evidence" `
+  "No external actions"
+```
+
+### 2. Record research and source information
+
+Queries are recorded, not executed: MAgent does not crawl repositories or the
+internet. Each source record requires provenance, methodology, relevance, and
+limitations. If no source timestamp is supplied, the record time is stored.
+
+```powershell
+magent workflow research --username educator H1 `
+  --query "supporting evidence" --query "non-confirming evidence" `
+  --source-json '{"provenance":"source register","methodology":"document review","relevance":"directly related","limitations":"coverage may be incomplete"}'
+```
+
+### 3. Index evidence and request a reviewer attestation
+
+The first evidence submission completes step 3; more evidence may be added
+until evaluation begins. Provide both supporting and non-confirming evidence
+when available.
+
+```powershell
+magent workflow evidence --username educator H1 E1 "Source text or summary" `
+  --stance supporting --type direct --provenance "source A" `
+  --methodology "document review" --relevance "directly related" `
+  --limitations "Partial coverage"
+
+magent workflow evidence --username educator H1 E2 "Counterevidence" `
+  --stance non_confirming --type indirect --provenance "source B" `
+  --methodology "cross-check" --relevance "relevant alternative" `
+  --limitations "Indirect evidence"
+
+magent workflow attest --username reviewer E1 --note "Source and hash checked"
+magent workflow attest --username reviewer E2 --note "Source and hash checked"
+```
+
+Evidence is not marked verified by its submitter. Attestations are bound to
+the evidence content hash.
+
+### 4–6. Evaluate, compare, and document
+
+```powershell
+magent workflow step --username educator H1 4 `
+  --details-json '{"criteria":["source reliability","scope fit"]}'
+
+magent workflow step --username educator H1 5 `
+  --details-json '{"hypothesis_ids":["H1"],"criteria":["source reliability","scope fit"]}'
+
+magent workflow step --username educator H1 6 `
+  --details-json '{"reasoning":"Evidence remains mixed; preserve uncertainty."}'
+```
+
+Comparison criteria must match the evaluation criteria for every listed
+hypothesis. Step details are recorded as supplied; the application does not
+independently determine factual accuracy or score the alternatives.
+
+### 7. Propose and decide a conclusion
+
+```powershell
+magent workflow conclusion create --username educator H1 C1 `
+  --content "The evidence is not sufficient to resolve the alternatives." `
+  --supported-by E1 --supported-by E2 `
+  --uncertainty "Further source review may change this assessment."
+
+magent workflow conclusion show --username reviewer C1
+```
+
+The `show` result includes the current version and content hash. A reviewer
+must submit both when deciding; a stale version, mismatched hash, changed
+content, or changed evidence binding is rejected:
+
+```powershell
+magent workflow conclusion decide --username reviewer C1 approve `
+  --version 1 --content-hash "<hash-from-show>" --reason "Reviewed version 1"
+```
+
+Use `reject` for a pending conclusion or `withdraw` for an approved one. New
+versions can be added only while a conclusion is pending:
+
+```powershell
+magent workflow conclusion version --username educator C1 `
+  --content "Revised wording" --supported-by E1 `
+  --uncertainty "Counterevidence remains."
+```
+
+`magent workflow list` and `magent workflow show <hypothesis-id>` display
+authorized records. All these commands prompt for a password.
+
+## Persistent task requests
+
+Task submissions begin in `pending_approval`. Task approval is separate from
+conclusion approval and only records a human decision; there is no task
+executor.
+
+```powershell
+magent task submit --username educator --title "Review sources" `
+  --request "Compare these sources" --objective "Prepare a source review" `
+  --scope "No external actions"
+magent task list --username educator
+magent task show --username educator <task-id>
+magent task feedback --username educator <task-id> --message "Include limitations"
+magent task approve --username reviewer <task-id> --reason "Reviewed request"
+magent task stop --username reviewer <task-id> --reason "Pause for clarification"
+magent task reject --username reviewer <task-id> --reason "Outside scope"
+magent task complete --username reviewer <task-id> --reason "Review finished"
+```
+
+Valid transitions are `pending_approval -> approved|stopped|rejected`,
+`approved -> stopped|completed`, and `stopped -> approved|rejected`. A stopped
+task requires fresh approval to proceed. Task state changes are written to
+`human_decisions` and the audit chain in the same transaction.
+
+## Web app
+
+Bootstrap an administrator as above, then launch:
+
+```powershell
 magent-web
 ```
 
-Open `http://127.0.0.1:8000`. The UI supports submissions, task details,
-feedback, and human decisions. Decision controls require HTTP Basic
-authentication: use the operator's name as the username and the configured
-approval token as the password. Without a token, GO/STOP/reject/complete
-controls are disabled and their endpoints return `503`.
+The local server defaults to `127.0.0.1:8000`. Sign in with an account created
+in the shared SQLite database. Browser forms use CSRF tokens; task and workflow
+data routes require a session. Requesters see only their own records; reviewers
+and administrators can review all records.
 
-The JSON API provides `GET /api/tasks`, `POST /api/tasks`,
-`GET /api/tasks/<id>`, `POST /api/tasks/<id>/feedback`, and
-`POST /api/tasks/<id>/{approve,stop,reject,complete}`. Submission JSON fields
-are `title`, `request_text`, `requester`, `objective`, and `scope`; feedback
-fields are `author` and `message`. Decision requests require JSON and Basic
-authentication. Browser forms use CSRF tokens.
+For a public deployment, configure `MAGENT_PUBLIC_MODE=1`,
+`MAGENT_SESSION_SECRET`, and `MAGENT_TRUSTED_PROXY_CIDRS`. Requests are accepted
+only when they come through a configured trusted proxy and carry
+`X-Forwarded-Proto: https`. Do not trust forwarding headers from arbitrary
+clients. Public deployment still requires a separately secured TLS-terminating
+proxy and operational review.
 
-The web app stores requests in the same SQLite database as the CLI task
-commands. The HTTP operator token is shared-token authentication, not
-per-user account management. Keep the listener local; a remote deployment
-needs TLS, authenticated user management, and operational review before use.
+The web app provides task HTML pages and JSON task endpoints. It does not yet
+provide a browser interface for the hypothesis workflow.
 
-### Single-container runtime
+## Single-container runtime
 
-Docker Compose runs one application container with a named volume for SQLite.
-The host port is bound to `127.0.0.1` only. In PowerShell:
+The Compose service binds to host loopback, uses a named SQLite volume, runs as
+a non-root user, uses a read-only root filesystem, drops Linux capabilities,
+and enables `no-new-privileges`. Set the initial bootstrap values before
+starting:
 
 ```powershell
-$env:MAGENT_APPROVAL_TOKEN = "replace-with-a-long-random-secret"
+$env:MAGENT_ADMIN_USER = "admin"
+$env:MAGENT_ADMIN_PASSWORD = "<secret-from-a-secure-source>"
+$env:MAGENT_SESSION_SECRET = "<long-random-session-secret>"
 docker compose up --build -d
 docker compose ps
 docker compose logs -f magent
 ```
 
-The named `magent_data` volume survives `docker compose down`; avoid
-`docker compose down -v` unless you intend to delete the persisted task database.
-The container uses a non-root user, read-only root filesystem, dropped Linux
-capabilities, and `no-new-privileges`. Set `MAGENT_APPROVAL_TOKEN` before
-starting Compose because Compose requires it.
+The first startup creates the administrator if the database has no users.
+Later starts do not replace accounts. Protect these environment values and the
+Docker host. The named `magent_data` volume survives `docker compose down`;
+`docker compose down -v` deletes it and the database.
 
-`magent review` accepts no compliance mapping; it reports the principles as
-unassessed and exits with status 1. It does not detect violations in the text.
+## Legacy in-memory analysis commands
 
-### Workflow steps and CLI limits
+The original top-level commands (`define`, `add-evidence`, `evaluate`,
+`compare`, `document`, `present`, `approve`, `reject`, and `status`) remain
+process-local compatibility interfaces. Each command starts with empty
+analysis state. Use `magent workflow` for authenticated, persistent analysis.
+`magent review` records explicit/caller-supplied principle assessments; it does
+not automatically detect violations in text. `magent terms` displays the
+registered A–F terminology; F remains unassigned.
 
-1. `define` — Define alternatives
-2. Research expansion and source classification — available through the Python
-   `expand_and_classify_research()` method; no CLI command currently exposes it
-3. Index evidence — `add-evidence` is available in CLI, but each invocation is
-   independent; use `index_evidence()` in the Python API for a shared workflow
-4. `evaluate` — Evaluate alternatives
-5. `compare` — Compare in parallel
-6. `document` — Document reasoning
-7. `present` — Present for human review
+## Audit and limits
 
-Approval, rejection, and withdrawal are human decisions after presentation. The
-Python API supports them with shared in-memory state; separate CLI invocations
-cannot share the pending conclusion.
+`magent audit-verify` verifies the persistent SQLite hash chain. It detects
+changed, missing, or reordered events but cannot stop a database owner from
+rewriting data and recomputing the chain. Export checkpoints and store them
+outside the database for stronger tamper evidence. In-memory `AuditTrail` and
+`AuthorityGate` remain available for the legacy Python workflow but are not the
+durable authentication or approval boundary.
 
-## Python API
-
-```python
-from magent import (
-    AuthorityGate, EvidenceMap, AuditTrail, PrinciplesChecker,
-    HypothesisVerificationWorkflow, SourceIndex, EvidenceItem, Finding,
-)
-
-authority = AuthorityGate()
-evidence = EvidenceMap()
-governance = AuditTrail()
-principles = PrinciplesChecker()
-wf = HypothesisVerificationWorkflow(authority, evidence, governance, principles)
-
-hyp = wf.define_alternative("H1", "Name", "desc", "bounds", "obj", "scope")
-wf.index_evidence("H1", [{
-    "id": "E1", "content": "...", "stance": "non_confirming",
-    "source": {"provenance": "...", "methodology": "...", "relevance": "...", "limitations": "..."},
-}])
-conclusion = wf.present_for_human_review("H1", "conclusion text", supported_by=["E1"])
-# conclusion.status == "pending" until a human operator calls:
-authority.approve_conclusion("conclusion-H1", "operator")
-```
-
-## Design notes
-
-* The hypothesis-analysis framework and SQLite task store use the Python
-  standard library. The web app is optional and uses Flask/Waitress.
-* Audit and version records are held in memory. Appends preserve earlier list
-  entries through the provided API, but the records are mutable and are not
-  durable or tamper-proof.
-* Consequential conclusions are proposed as pending; `AuthorityGate` models
-  approval status but does not authenticate operators or gate an external
-  release operation.
-* `PrinciplesChecker.review` does not screen text automatically. It records
-  caller-supplied compliance or marks principles unassessed when no compliance
-  mapping is provided.
-* Task event and feedback rows persist in SQLite and are append-only through the
-  store API, but the database is not tamper-proof and administrators can modify
-  it directly. The task workflow is separate from the legacy hypothesis-analysis
-  workflow.
+MAgent does not download or train a local model. Model and device choices remain
+deferred until the use case, hardware constraints, and an approved dataset are
+specified.
 
 ## Documentation
 
@@ -211,4 +255,5 @@ authority.approve_conclusion("conclusion-H1", "operator")
 - [System log](docs/SYSTEM_LOG.md)
 - [Agent requirements](docs/AGENT_REQUIREMENTS.md)
 - [Technical documentation](docs/TECHNICAL_DOCUMENTATION.md)
+- [Hardware research](docs/HARDWARE_RESEARCH.md)
 - [Changelog](CHANGELOG.md)

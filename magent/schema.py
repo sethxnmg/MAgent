@@ -6,7 +6,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _utc_now() -> str:
@@ -29,6 +29,7 @@ def _ensure_column(
 
 def initialize_database(connection: sqlite3.Connection) -> None:
     """Apply schema migrations atomically without discarding legacy task data."""
+    connection.row_factory = sqlite3.Row
     connection.execute("BEGIN IMMEDIATE")
     try:
         connection.execute(
@@ -296,6 +297,20 @@ def initialize_database(connection: sqlite3.Connection) -> None:
                 (1, _utc_now()),
             )
             connection.execute("PRAGMA user_version = 1")
+            current_version = 1
+
+        if current_version < 2:
+            _ensure_column(
+                connection,
+                "human_decisions",
+                "content_hash",
+                "TEXT",
+            )
+            connection.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (2, _utc_now()),
+            )
+            connection.execute("PRAGMA user_version = 2")
 
         connection.commit()
     except Exception:

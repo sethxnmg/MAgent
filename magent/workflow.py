@@ -265,6 +265,12 @@ class HypothesisVerificationWorkflow:
             ev_items = self.evidence.evidence_for_hypothesis(hid)
             supporting = [e for e in ev_items if e.stance == "supporting"]
             non_confirming = [e for e in ev_items if e.stance == "non_confirming"]
+            if not ev_items:
+                selection_bias_risk = "insufficient"
+            elif non_confirming:
+                selection_bias_risk = "unassessed"
+            else:
+                selection_bias_risk = "high"
             result = {
                 "hypothesis_id": hid,
                 "logical_consistency": "unchecked",
@@ -272,9 +278,7 @@ class HypothesisVerificationWorkflow:
                 "supporting_count": len(supporting),
                 "non_confirming_count": len(non_confirming),
                 "counterarguments": [],
-                "selection_bias_risk": (
-                    "unassessed" if non_confirming else "insufficient"
-                ),
+                "selection_bias_risk": selection_bias_risk,
                 "structural_integrity": "unchecked",
                 "checks": list(checks or []),
             }

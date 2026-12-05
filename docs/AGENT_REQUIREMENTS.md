@@ -21,7 +21,7 @@ Provide an assistive, non-authoritative verification agent framework that evalua
 
 **Implementation requirement:** Any consequential conclusion must enter a `pending` state and require explicit human approval before release. The agent must expose a gate that blocks autonomous release.
 
-**Control-space boundary:** These are requirements for the agent's behavior and operating design. The current `AuthorityGate` models pending/approved/rejected/withdrawn statuses but does not authenticate operator identity, enforce access control, persist state, or connect approval to an external release operation. Do not treat the class as a security boundary.
+**Control-space boundary:** The legacy `AuthorityGate` remains an in-memory model, not an authentication boundary or external release controller. Persistent workflows use authenticated SQLite accounts, role/object checks, exact-version conclusion decisions, and an audit chain. Approval records a decision only; no external release or task execution is connected.
 
 ## 3. Principles (principles)
 
@@ -74,7 +74,7 @@ Compliance with these principles remains a human/caller-supplied assessment. The
 4. timestamp
 5. limitations
 
-The current Python workflow's research-expansion method returns `SourceIndex` objects but does not store them. `index_evidence()` stores source metadata with evidence; callers should supply a timestamp explicitly because an omitted timestamp is set to an empty string on this path.
+The legacy Python workflow's research-expansion method returns `SourceIndex` objects but does not store them. The authenticated `WorkflowStore` persists queries, source metadata, and evidence. Source records require provenance, methodology, relevance, timestamp, and limitations; the repository records query/source metadata but does not execute internet or repository searches.
 
 ## 5. Evidence mapping (evidence_mapping)
 
@@ -120,9 +120,9 @@ The agent must implement all seven steps, in order, per hypothesis:
 - Align design practices with applicable governance frameworks.
 - Apply procedural verification while preserving authorized human decision-making (sensitive tasks).
 
-**Audit requirement:** Every analytical decision and operational adjustment must produce an immutable, append-only audit record containing action, actor, target, detail, and timestamp. Prior record versions must be preserved non-destructively.
+**Audit requirement:** Every persistent workflow mutation, task decision, and attestation produces an attributed audit event in the same transaction. Conclusion versions are append-only and decisions store the exact version and content hash reviewed.
 
-**Implementation gap:** Current audit records are process-local and mutable by direct Python access. Workflow methods append selected events; authority, evidence, and principle operations do not all generate audit entries. The requirement above is normative and is not fully guaranteed by the present implementation.
+**Implementation boundary:** The persistent SQLite event chain detects modified, missing, and reordered events, but a database owner can rewrite the database and recompute the chain. Export checkpoints outside the database for stronger tamper evidence. Legacy in-memory `AuditTrail` remains process-local; principle assessments in the legacy API are not persisted.
 
 ## 8. Output and verification requirements
 
@@ -154,19 +154,20 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - Preserve explicit evidence, finding type, source metadata, uncertainty, workflow-step, and audit fields.
 - Keep principle requirements and information terminology aligned with `spec.json`; do not invent mappings, checks, or behavioral guarantees.
 - Expose incomplete checks as unchecked/pending rather than converting them into positive findings.
-- Preserve prior records and make state limitations visible. The current in-memory implementation must not be represented as durable or tamper-proof.
+- Preserve prior records and make state limitations visible. The persistent workflow must not be represented as tamper-proof; legacy in-memory analysis commands remain non-durable.
 
 ### 11.2 User space
 - Users/operators provide a scoped objective, hypothesis alternatives, evidence and its provenance, findings, uncertainty, and any explicit principle compliance determination.
 - Users/operators inspect evidence summaries, pending checks, and gaps before relying on output.
-- Only a human operator should decide approval, rejection, stop, or completion. CLI operator names are descriptive input; web decisions require the configured shared token and record the Basic-auth username.
+- Only an authenticated reviewer or administrator can decide task requests or conclusions. Local accounts use PBKDF2 password hashes and web sessions; role and object checks are applied. The web app requires HTTPS through a configured trusted proxy when public mode is enabled.
 - Task users provide a title, request, requester, objective, and scope; they may append feedback and inspect persisted event history.
 - The original hypothesis-analysis CLI is stateless between invocations. The separate task CLI and web app persist task records in SQLite.
 
 ## 12. Interface requirements
 
 **Current CLI (`magent` console script):**
-- Analysis commands: `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`. These retain the existing process-local behavior.
+- Legacy analysis commands: `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`. These retain process-local behavior.
+- Persistent analysis commands: `workflow define|list|show|research|evidence|attest|finding|step|conclusion`. They share SQLite accounts, migrations, and the audit chain with task records.
 - Persistent task commands: `task submit|list|show|approve|stop|reject|complete|feedback`. They share the SQLite task database with the web app.
 - The legacy analysis commands do not persist hypothesis state between invocations. Task records, decisions, feedback, and events do persist.
 
@@ -175,9 +176,9 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - Only a valid human decision can move a task to `approved`; every decision records the supplied operator label, timestamp, reason, and event.
 - `stop` must prevent further progression until a human explicitly reapproves the stopped request. Rejected and completed tasks are terminal.
 - Feedback is attributed and appended to the request history.
-- Browser approval controls require a configured shared token and CSRF protection for form posts. The local web app binds to loopback by default.
+- Browser writes require session-bound CSRF protection. Authenticated sessions are role-scoped; the local web app binds to loopback by default.
 - Approval is a recorded authorization state only. The system does not execute requests or trigger external side effects.
-- The SQLite event history is durable for the configured database path but is not tamper-proof or cryptographically immutable. CLI operator labels are not authenticated; web token authentication is shared-secret access rather than per-user identity management.
+- The SQLite event history is durable for the configured database path and hash-chain verifiable, but not tamper-proof against a database owner. The CLI authenticates local accounts; never claim an event is immutable against privileged database access.
 
 **Current Python API (exported from package unless stated otherwise):**
 - `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`, `INFORMATION_OPERATION_ORDER`, `INFORMATION_TERM_REGISTRY`.
@@ -197,7 +198,7 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 
 - **Language:** Python 3.9+, standard library at runtime; setuptools is required for package builds.
 - **Safety:** No autonomous consequential decisions; no commander-mode; no role swapping; no automated principle-violation detection; no forced conclusions.
-- **Auditability:** Append-only, immutable audit trail; non-destructive versioning of records.
+- **Auditability:** Persistent append-only-by-API audit events with hash-chain verification and non-destructive conclusion versions; privileged database rewriting remains possible.
 - **Determinism:** Given the same inputs and an explicit compliance mapping, `PrinciplesChecker.assess()` must produce the same `PrinciplesReview`.
 - **Testability:** Unit tests must cover all principle groups, specification-to-registry consistency, and explicit compliance assessment without network or external-service dependencies.
 
@@ -206,7 +207,7 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 - Automated text scanning, keyword lists, or regex-based violation detection (the spec defines none).
 - Invented A–F mappings, A–F terms, or a sixth operation not present in the supplied specification.
 - Autonomous execution of approved tasks or external side effects.
-- Cloud database and external service integration. Local SQLite persistence is included for task requests.
+- Cloud database and external service integration. Local SQLite persistence is included for tasks and the authenticated hypothesis workflow.
 - Any behavior that assumes commander-level authority, impersonates a commander, permits role swapping, or releases consequential decisions autonomously.
 
 ## 15. Acceptance criteria
@@ -218,6 +219,6 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 5. `PrinciplesChecker` exposes verbatim requirement statements for all four principle groups and does not auto-detect violations.
 6. `AuditTrail` is append-only; `VersionedRecord` preserves prior versions.
 7. All evidence stances (`supporting`, `non_confirming`) are supported.
-8. CLI and Python API expose their documented operations; persistent cross-invocation CLI state is not a current capability.
+8. Authenticated `workflow` and `task` CLI commands persist state across invocations in the shared SQLite schema; the legacy top-level analysis commands remain process-local.
 9. A–E terminology mappings preserve the supplied sequence and F remains unassigned.
 10. `magent terms` returns the registered A–F mapping without making unsupported claims.

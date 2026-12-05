@@ -178,7 +178,7 @@ class TaskStore:
         self.database_path = Path(database_path or default_database_path()).expanduser()
         if str(self.database_path) == ":memory:":
             raise TaskStoreError("A file-backed database is required for persistent state.")
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self.database_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -194,7 +194,6 @@ class TaskStore:
             connection.execute("PRAGMA journal_mode = WAL")
             initialize_database(connection)
         if os.name != "nt":
-            os.chmod(self.database_path.parent, 0o700)
             os.chmod(self.database_path, 0o600)
 
     @staticmethod
@@ -798,6 +797,22 @@ class TaskStore:
                     WHERE id = ?
                     """,
                     (status, now, actor, now, reason, task_id),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO human_decisions (
+                        id, object_type, object_id, content_version, decision,
+                        actor_user_id, reason, created_at, content_hash
+                    ) VALUES (?, 'task', ?, NULL, ?, ?, ?, ?, NULL)
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        task_id,
+                        status,
+                        actor_user_id,
+                        reason,
+                        now,
+                    ),
                 )
                 self._event(
                     connection,

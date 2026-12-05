@@ -28,6 +28,7 @@ from .principles import (
     ReviewSeverity,
 )
 from .workflow import HypothesisVerificationWorkflow, WorkflowStep
+from .workflow_store import WorkflowStore, WorkflowStoreError
 
 try:  # Optional web dependency (Flask). Core package works without it.
     from .web import create_app  # noqa: F401
@@ -57,5 +58,7 @@ __all__ = [
     "ReviewSeverity",
     "HypothesisVerificationWorkflow",
     "WorkflowStep",
+    "WorkflowStore",
+    "WorkflowStoreError",
     "create_app",
 ]
