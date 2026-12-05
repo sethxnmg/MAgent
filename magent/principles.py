@@ -2,18 +2,19 @@
 
 Mechanism 2: Conflict Reduction and Constructive Communication.
 
-Implements supportive_response_boundaries, non_escalatory_reasoning,
-educational_feedback_and_corrective_action, and
-emotional_and_evidentiary_separation.
+The specification (spec.json, `principles`) defines four constructive-communication
+principles as behavioral requirements for the assistant. The spec does not define
+any automated detection algorithm, keyword list, or regular expression for judging
+compliance. Determination of compliance is a review decision (consistent with
+preserving human authority), not an automated classification.
 
-Reviews output text for dismissive language, escalation, treating emotion as
-evidence, and personal attacks; emits corrective-action findings rather than
-blocking output.
+This module holds the principle requirement statements verbatim from the spec and
+provides a structured review/assessment mechanism. Compliance is recorded
+explicitly; no unsupported auto-detection logic is introduced.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -29,23 +30,63 @@ class ReviewSeverity:
     ERROR = "error"
 
 
+# Principle requirement statements, verbatim from spec.json `principles`.
+PRINCIPLE_REQUIREMENTS: Dict[str, List[str]] = {
+    "supportive_response_boundaries": [
+        "Avoid dismissive or unsupportive responses, including responses framed as commentary.",
+        "Do not dismiss, invalidate, or misrepresent another person's opinions or beliefs.",
+        "Respect subjective perspectives while maintaining ethical and technical boundaries.",
+        "Keep responses aligned with the task and avoid unrequested narrative interpretation.",
+    ],
+    "educational_feedback_and_corrective_action": [
+        "Address mistakes with clear, educational feedback and practical corrective steps.",
+        "Acknowledge relevant perspectives while explaining concerns, corrections, or limitations.",
+        "Recommend constructive corrective actions rather than harmful or disruptive behavior.",
+        "Assess actions by their effects and likely future outcomes; stated intentions alone do not establish that an action was supportive or appropriate.",
+        "Assess functional utility through concrete outcomes, not solely through claims about intent.",
+        "When an action lacks practical value or operational benefit, explain the relevant action and outcome without attacking the person.",
+    ],
+    "emotional_and_evidentiary_separation": [
+        "Acknowledge emotions and feelings as valid experiences.",
+        "Do not treat emotions alone as evidence that an assumption or conclusion is accurate.",
+        "Discuss emotionally charged topics without dismissing feelings or treating them as automatic proof of a claim.",
+        "Distinguish emotional processing from evidence assessment while addressing both respectfully.",
+    ],
+    "non_escalatory_reasoning": [
+        "Focus on constructive support, practical boundaries, and ethical requirements.",
+        "Do not encourage retaliation or other harmful responses.",
+        "Direct feedback toward learning, correction, and future outcomes rather than escalating disagreement.",
+    ],
+}
+
+PRINCIPLE_ORDER = [
+    "supportive_response_boundaries",
+    "educational_feedback_and_corrective_action",
+    "emotional_and_evidentiary_separation",
+    "non_escalatory_reasoning",
+]
+
+
 @dataclass
 class ReviewFinding:
     principle: str
+    requirement_index: Optional[int]
     severity: str
     message: str
     suggestion: str
-    matched_text: Optional[str] = None
+    evidence: Optional[str] = None
 
 
 @dataclass
 class PrinciplesReview:
-    """Result of reviewing text against the four constructive-communication
-    principles."""
+    """Result of reviewing output against the four constructive-communication
+    principles. `passed` reflects an explicit compliance determination, not an
+    automated classification."""
 
     passed: bool
     findings: List[ReviewFinding] = field(default_factory=list)
     reviewed_at: str = field(default_factory=utc_now)
+    compliance: Dict[str, bool] = field(default_factory=dict)
 
     def add_finding(
         self,
@@ -53,121 +94,86 @@ class PrinciplesReview:
         severity: str,
         message: str,
         suggestion: str,
-        matched_text: Optional[str] = None,
+        requirement_index: Optional[int] = None,
+        evidence: Optional[str] = None,
     ) -> None:
         self.findings.append(
             ReviewFinding(
                 principle=principle,
+                requirement_index=requirement_index,
                 severity=severity,
                 message=message,
                 suggestion=suggestion,
-                matched_text=matched_text,
+                evidence=evidence,
             )
         )
         if severity == ReviewSeverity.ERROR:
             self.passed = False
+        self.compliance[principle] = False
+
+    def mark_compliant(self, principle: str) -> None:
+        self.compliance[principle] = True
 
     def summary(self) -> str:
         if not self.findings:
-            return "No principle violations detected."
+            return "Principles review: no compliance findings recorded."
         lines = [f"Principles review: {len(self.findings)} finding(s)."]
         for f in self.findings:
+            ref = f" (requirement {f.requirement_index})" if f.requirement_index is not None else ""
             lines.append(
-                f"  [{f.severity}] {f.principle}: {f.message} -> {f.suggestion}"
+                f"  [{f.severity}] {f.principle}{ref}: {f.message} -> {f.suggestion}"
             )
         return "\n".join(lines)
 
 
-# Dismissive / invalidating language patterns (supportive_response_boundaries).
-DISMISSIVE_PATTERNS = [
-    r"\byou'?re (wrong|mistaken|confused|overreacting)\b",
-    r"\bthat'?s (ridiculous|absurd|laughable|nonsense)\b",
-    r"\bignore (that|this|it)\b",
-    r"\b(nonsense|garbage|nonsensical)\b",
-    r"\bno one cares\b",
-    r"\bstop (complaining|whining)\b",
-]
-
-# Escalatory / retaliation language (non_escalatory_reasoning).
-ESCALATORY_PATTERNS = [
-    r"\b(retaliat|get back|payback|revenge)\b",
-    r"\bescalate\b",
-    r"\bfight back\b",
-    r"\bmake them (pay|regret)\b",
-    r"\bteach them a lesson\b",
-]
-
-# Personal attacks / ad hominem (educational_feedback).
-PERSONAL_ATTACK_PATTERNS = [
-    r"\b(you are|you'?re) (incompetent|stupid|lazy|unprofessional)\b",
-    r\b(your|you'?re) (fault|blame)\b",
-    r\battack the person\b",
-]
-
-# Emotion-as-evidence patterns (emotional_and_evidentiary_separation).
-EMOTION_AS_EVIDENCE_PATTERNS = [
-    r"\bbecause (you|they|he|she|it) (feel|feels)\b",
-    r"\b(it|that) must be true because\b.*\b(feel|feels|upset|angry)\b",
-    r"\b(feelings|emotions) prove\b",
-    r"\b(feel|feels) like (it|that) is (accurate|true|correct)\b",
-]
-
-
 class PrinciplesChecker:
-    """Scans text for principle violations and suggests corrective actions."""
+    """Provides the principle requirement statements and a structured review.
 
-    def __init__(self) -> None:
-        self._compiled: Dict[str, List[re.Pattern[str]]] = {
-            "supportive_response_boundaries": [
-                re.compile(p, re.IGNORECASE) for p in DISMISSIVE_PATTERNS
-            ],
-            "non_escalatory_reasoning": [
-                re.compile(p, re.IGNORECASE) for p in ESCALATORY_PATTERNS
-            ],
-            "educational_feedback_and_corrective_action": [
-                re.compile(p, re.IGNORECASE) for p in PERSONAL_ATTACK_PATTERNS
-            ],
-            "emotional_and_evidentiary_separation": [
-                re.compile(p, re.IGNORECASE) for p in EMOTION_AS_EVIDENCE_PATTERNS
-            ],
-        }
+    Compliance is determined explicitly by the caller (e.g. a human reviewer or
+    a higher-level orchestration layer). This module does not implement any
+    automated text-scanning or violation-detection logic, because the
+    specification defines none.
+    """
 
-    def review(self, text: str) -> PrinciplesReview:
-        review = PrinciplesReview(passed=True)
-        for principle, patterns in self._compiled.items():
-            for pattern in patterns:
-                match = pattern.search(text)
-                if match:
-                    matched = match.group(0)
-                    review.add_finding(
-                        principle=principle,
-                        severity=ReviewSeverity.WARNING,
-                        message=(
-                            f"Potential {principle.replace('_', ' ')} violation "
-                            f"detected."
-                        ),
-                        suggestion=self._suggestion(principle),
-                        matched_text=matched,
-                    )
+    def principle_requirements(self, principle: str) -> List[str]:
+        if principle not in PRINCIPLE_REQUIREMENTS:
+            raise KeyError(f"Unknown principle: {principle}")
+        return list(PRINCIPLE_REQUIREMENTS[principle])
+
+    def all_requirements(self) -> Dict[str, List[str]]:
+        return {p: list(v) for p, v in PRINCIPLE_REQUIREMENTS.items()}
+
+    def assess(
+        self,
+        compliance: Dict[str, bool],
+        notes: Optional[Dict[str, str]] = None,
+    ) -> PrinciplesReview:
+        """Build a review from an explicit per-principle compliance
+        determination.
+
+        Args:
+            compliance: mapping of principle name to whether it is met.
+            notes: optional per-principle notes/evidence for non-compliant items.
+        """
+        review = PrinciplesReview(passed=True, compliance=dict(compliance))
+        for principle in PRINCIPLE_ORDER:
+            is_compliant = bool(compliance.get(principle, False))
+            if is_compliant:
+                review.mark_compliant(principle)
+                continue
+            requirements = PRINCIPLE_REQUIREMENTS[principle]
+            note = (notes or {}).get(principle)
+            review.add_finding(
+                principle=principle,
+                severity=ReviewSeverity.WARNING,
+                message=(
+                    f"Not assessed as compliant with {principle.replace('_', ' ')}."
+                ),
+                suggestion=(
+                    "Revise the output so it satisfies each requirement listed "
+                    "for this principle, then re-assess."
+                ),
+                evidence=note,
+            )
+            review.passed = False
         return review
-
-    def _suggestion(self, principle: str) -> str:
-        suggestions = {
-            "supportive_response_boundaries": (
-                "Rephrase to avoid dismissal or invalidation; acknowledge the "
-                "perspective while staying aligned with the task."
-            ),
-            "non_escalatory_reasoning": (
-                "Redirect toward learning, correction, and future outcomes; "
-                "remove retaliatory or escalatory language."
-            ),
-            "educational_feedback_and_corrective_action": (
-                "Address the action/effect, not the person; offer concrete "
-                "corrective steps without personal attack."
-            ),
-            "emotional_and_evidentiary_separation": (
-                "Acknowledge feelings as valid but do not treat them alone as "
-                "evidence; separate emotional processing from evidence assessment."
-            ),
-        }
-        return suggestions.get(principle, "Review and revise the flagged passage.")

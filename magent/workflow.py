@@ -20,6 +20,7 @@ prematurely to a single narrative.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .authority import AuthorityGate, ConsequentialConclusion
@@ -33,6 +34,10 @@ from .evidence import (
 from .governance import AuditEntry, AuditTrail
 from .models import Hypothesis, HypothesisStatus
 from .principles import PrinciplesChecker, PrinciplesReview
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 class WorkflowStep:
@@ -55,7 +60,7 @@ class VerificationRecord:
     scope_changes: List[str] = field(default_factory=list)
     evidence_gaps: List[str] = field(default_factory=list)
     open_questions: List[str] = field(default_factory=list)
-    created_at: str = field(default_factory=lambda: __import__("datetime").datetime.now().isoformat())
+    created_at: str = field(default_factory=utc_now)
 
 
 class HypothesisVerificationWorkflow:

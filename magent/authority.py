@@ -187,8 +187,3 @@ class AuthorityGate:
 
     def list_blocked_actions(self) -> List[Dict[str, Any]]:
         return list(self._blocked_actions)
-
-    def assert_non_commander(self) -> None:
-        """Affirm the system role; raises if misused as a commander."""
-        # No-op guard: the framework never assumes commander-level authority.
-        pass
