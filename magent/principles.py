@@ -143,6 +143,46 @@ class PrinciplesChecker:
     def all_requirements(self) -> Dict[str, List[str]]:
         return {p: list(v) for p, v in PRINCIPLE_REQUIREMENTS.items()}
 
+    def review(
+        self,
+        text: str,
+        compliance: Optional[Dict[str, bool]] = None,
+        notes: Optional[Dict[str, str]] = None,
+    ) -> PrinciplesReview:
+        """Prepare or complete a principles review for output text.
+
+        Compliance determinations are not inferred from keywords or generated
+        text. If an explicit per-principle compliance mapping is supplied, it is
+        assessed through the structured review. Otherwise, the text is recorded
+        as requiring human/compliance review and no automated violation is
+        claimed.
+        """
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
+
+        if compliance is not None:
+            review = self.assess(compliance=compliance, notes=notes)
+            for finding in review.findings:
+                if finding.evidence is None:
+                    finding.evidence = text
+            return review
+
+        review = PrinciplesReview(passed=False)
+        for principle in PRINCIPLE_ORDER:
+            review.add_finding(
+                principle=principle,
+                severity=ReviewSeverity.WARNING,
+                message=(
+                    "Compliance has not been assessed for this principle."
+                ),
+                suggestion=(
+                    "Review the text against each listed requirement and provide "
+                    "an explicit compliance determination."
+                ),
+                evidence=text,
+            )
+        return review
+
     def assess(
         self,
         compliance: Dict[str, bool],

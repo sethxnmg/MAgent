@@ -1,0 +1,2 @@
+[console_scripts]
+magent = magent.cli:main

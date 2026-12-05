@@ -16,7 +16,14 @@ from .evidence import (
 )
 from .governance import AuditTrail, AuditEntry
 from .models import Hypothesis, HypothesisStatus
-from .principles import PrinciplesReview, ReviewFinding, ReviewSeverity
+from .principles import (
+    PRINCIPLE_ORDER,
+    PRINCIPLE_REQUIREMENTS,
+    PrinciplesChecker,
+    PrinciplesReview,
+    ReviewFinding,
+    ReviewSeverity,
+)
 from .workflow import HypothesisVerificationWorkflow, WorkflowStep
 
 __all__ = [
@@ -31,6 +38,9 @@ __all__ = [
     "AuditEntry",
     "Hypothesis",
     "HypothesisStatus",
+    "PRINCIPLE_ORDER",
+    "PRINCIPLE_REQUIREMENTS",
+    "PrinciplesChecker",
     "PrinciplesReview",
     "ReviewFinding",
     "ReviewSeverity",

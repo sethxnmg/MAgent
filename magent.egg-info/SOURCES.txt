@@ -1,0 +1,15 @@
+README.md
+pyproject.toml
+magent/__init__.py
+magent/authority.py
+magent/cli.py
+magent/evidence.py
+magent/governance.py
+magent/models.py
+magent/principles.py
+magent/workflow.py
+magent.egg-info/PKG-INFO
+magent.egg-info/SOURCES.txt
+magent.egg-info/dependency_links.txt
+magent.egg-info/entry_points.txt
+magent.egg-info/top_level.txt
