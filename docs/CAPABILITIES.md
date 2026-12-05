@@ -73,26 +73,7 @@ Source of truth: `spec.json` (Axiom Hive Team Dynamic Management Assistant, vers
 
 ## Cross-cutting
 
-## 6. Registered information terminology (`information_terms_for_generating_content`)
-
-**Capability:** Maintains an evidence-grounded A–F information-listing registry without inventing terms that were not supplied.
-
-**Features:**
-- A — `Select`: select terms according to strict definitions and update cross-references incrementally.
-- B — `Apply`: apply terms strictly according to defined parameters and operational scopes.
-- C — `Configure`: categorize information with identifiers and execute processes step by step.
-- D — `Structure`: organize registered categories and A–F listing types with evidence discipline.
-- E — `Generate`: generate content supported by provided information and preserve uncertainty.
-- F — unassigned; no sixth term is claimed.
-- `magent terms` prints the registry.
-- `INFORMATION_OPERATION_ORDER` preserves the supplied Select-through-Generate sequence.
-- `validate_operation_sequence(...)` verifies the exact sequence and rejects invented or reordered entries.
-
 - **Decision standard:** Evaluate actions/claims using evidence, context, practical outcomes, ethical requirements, and stated scope; when evidence is insufficient, state the gap and preserve uncertainty rather than forcing a conclusion.
 - **Intended outcome:** Transparent framework for evaluating competing hypotheses and their effects on team dynamics; distinguish evidence from interpretation; support constructive correction; document analytical limits; preserve human authority.
 - **Dependencies:** Python standard library only; no third-party dependencies.
 - **Interface:** `magent` console script (CLI) and `magent` Python package API.
-
-## Known limitation (environment)
-
-No Python interpreter is installed in this environment (only Microsoft Store stubs). Execution, import, lint, and typecheck have not been run. Validate with `pip install -e .` and `magent init` once Python 3.9+ is available.

@@ -38,19 +38,10 @@ Aligned code with the latest `spec.json`:
 - `purpose` updated to "affect team dynamics... preserving human authority over decisions... strictly adhering to stated project objectives".
 - `principles` reduced to exactly the two supplied principles (`supportive_response_boundaries`, `educational_feedback_and_corrective_action`) with verbatim refined requirement text.
 - Removed `emotional_and_evidentiary_separation` and `non_escalatory_reasoning` (not present in the spec).
-- Removed all A–F letter / information-term / operation-sequence constructs (not present in the spec).
-- Removed `magent terms` CLI command and `PrinciplesChecker.term_registry()` / `validate_operation_sequence()`.
 - Rewrote `test_principles.py` to test only spec-backed behavior.
 
-### Information terminology pass (2026-12-05)
-- Added A–E mappings to the five supplied operations: `Select`, `Apply`, `Configure`, `Structure`, and `Generate`.
-- Preserved F as explicitly unassigned because no sixth term was supplied.
-- Added `magent terms`, `INFORMATION_OPERATION_ORDER`, `INFORMATION_TERM_REGISTRY`, `PrinciplesChecker.term_registry()`, and `PrinciplesChecker.validate_operation_sequence()`.
-- Added `information_terms_for_generating_content` to `spec.json`.
-- Added terminology assertions to `test_principles.py`.
+### Documentation pass (2026-12-05)
+- Added `CHANGELOG.md`, `docs/CAPABILITIES.md`, `docs/SAFETY.md`, `docs/SYSTEM_LOG.md`, and `docs/AGENT_REQUIREMENTS.md`.
 
-### Documentation and verification pass (2026-12-05)
-- Added `docs/CAPABILITIES.md`, `docs/SAFETY.md`, `docs/SYSTEM_LOG.md`, and `docs/AGENT_REQUIREMENTS.md`.
-- Configured the workspace Python 3.15 interpreter.
-- Ran 8 unittest cases: all passed.
-- Verified `magent terms` produces the registered A–F mapping.
+### Not performed
+- Lint/typecheck/execution: no Python interpreter is installed in this environment (only Microsoft Store stubs). `pip install -e .` and `magent init` must be run once Python is available.

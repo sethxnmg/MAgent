@@ -124,10 +124,20 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 ## 11. Interface requirements
 
 **CLI (`magent` console script):**
-- `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `audit`, `status`.
+- `init`, `define`, `add-evidence`, `add-finding`, `evaluate`, `compare`, `document`, `present`, `approve`, `reject`, `review`, `terms`, `audit`, `status`.
 
 **Python API:**
-- `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`.
+- `AuthorityGate`, `ConsequentialConclusion`, `EvidenceMap`, `SourceIndex`, `EvidenceItem`, `Finding`, `FindingType`, `AuditTrail`, `AuditEntry`, `VersionedRecord`, `Hypothesis`, `HypothesisStatus`, `HypothesisVerificationWorkflow`, `WorkflowStep`, `PrinciplesChecker`, `PrinciplesReview`, `ReviewFinding`, `ReviewSeverity`, `INFORMATION_OPERATION_ORDER`, `INFORMATION_TERM_REGISTRY`.
+
+## 11.1 Information terminology requirements
+
+- A maps to `Select`.
+- B maps to `Apply`.
+- C maps to `Configure`.
+- D maps to `Structure`.
+- E maps to `Generate`.
+- F remains unassigned because no sixth term was supplied.
+- The registry must preserve the exact sequence and must not invent or reorder terms.
 
 ## 12. Non-functional requirements
 
@@ -140,8 +150,7 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 ## 13. Exclusions (out of scope)
 
 - Automated text scanning, keyword lists, or regex-based violation detection (the spec defines none).
-- A–F letter listing or information-term registry (not present in the spec).
-- Select/Apply/Configure/Structure/Generate operation registry (not present in the spec).
+- Invented A–F mappings, A–F terms, or a sixth operation not present in the supplied specification.
 - Database, network, or external service integration.
 - Any behavior that assumes commander-level authority, impersonates a commander, permits role swapping, or releases consequential decisions autonomously.
 
@@ -155,3 +164,5 @@ Provide a transparent framework for evaluating competing hypotheses and their po
 6. `AuditTrail` is append-only; `VersionedRecord` preserves prior versions.
 7. All evidence stances (`supporting`, `non_confirming`) are supported.
 8. CLI and Python API provide parity for all commands/functions.
+9. A–E terminology mappings preserve the supplied sequence and F remains unassigned.
+10. `magent terms` returns the registered A–F mapping without making unsupported claims.

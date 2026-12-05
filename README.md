@@ -65,7 +65,6 @@ magent document H1 "decision" "rationale" --risk "risk text" --open-question "qu
 magent present H1 "conclusion text" --supported-by F1 --uncertainty "gap note"
 magent approve conclusion-H1 operator-name
 magent review "text to check for principle violations"
-magent terms
 magent audit [target]
 magent status H1
 ```
@@ -114,3 +113,11 @@ authority.approve_conclusion("conclusion-H1", "operator")
 * Output text can be screened with `PrinciplesChecker.review` to surface
   dismissive, escalatory, or emotion-as-evidence language with corrective
   suggestions.
+
+## Documentation
+
+- [Capabilities](docs/CAPABILITIES.md)
+- [Safety measures](docs/SAFETY.md)
+- [System log](docs/SYSTEM_LOG.md)
+- [Agent requirements](docs/AGENT_REQUIREMENTS.md)
+- [Changelog](CHANGELOG.md)
